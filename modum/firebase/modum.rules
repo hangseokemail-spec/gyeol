@@ -1,0 +1,102 @@
+    // ═════════════ 모둠결 (컬렉션 이름이 modum_ 로 시작하는 것만. 위의 결 규칙과 겹치지 않음) ═════════════
+    // 선생님: 진짜 이메일로 로그인. 자기가 만든 학년·반·자리(학생 이름·번호·결과 카드)만 읽고 쓴다.
+    // 학생: 이름+생년월일로 만든 가짜 이메일(@modum.example.com). 내 결·원자료·내 자리만. 조가 공개되면 같은 조 묶음만 읽는다.
+    // 전체 목록 훑어보기는 막는다(선생님은 owner 조건으로, 학생은 자기 uid 조건으로만 조회).
+    function mSigned() { return request.auth != null; }
+    function mClassPath(cid) { return /databases/$(database)/documents/modum_classes/$(cid); }
+    function mStudentPath(pid) { return /databases/$(database)/documents/modum_students/$(pid); }
+    function mOwnsClass(cid) { return mSigned() && exists(mClassPath(cid)) && get(mClassPath(cid)).data.owner == request.auth.uid; }
+    function mOwnsPid(pid) { return mSigned() && exists(mStudentPath(pid)) && get(mStudentPath(pid)).data.owner == request.auth.uid; }
+    function mOwnsPidAfter(pid) { return mSigned() && existsAfter(mStudentPath(pid)) && getAfter(mStudentPath(pid)).data.owner == request.auth.uid; }
+    function mText(s, min, max) { return s is string && s.size() >= min && s.size() <= max; }
+    function mPid(id) { return id is string && id.matches('^[a-z0-9]{8,24}$'); }
+
+    match /modum_teachers/{uid} {
+      allow get: if mSigned() && request.auth.uid == uid;
+      allow create, update: if mSigned() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'school', 'email', 'createdAt'])
+        && mText(request.resource.data.name, 1, 20) && mText(request.resource.data.school, 1, 40);
+    }
+
+    match /modum_terms/{tid} {
+      allow get, list, delete: if mSigned() && resource.data.owner == request.auth.uid;
+      allow create: if mSigned() && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(['owner', 'data', 'createdAt', 'updatedAt'])
+        && mText(request.resource.data.data, 2, 20000);
+      allow update: if mSigned() && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.keys().hasOnly(['owner', 'data', 'createdAt', 'updatedAt'])
+        && mText(request.resource.data.data, 2, 20000);
+    }
+
+    match /modum_classes/{cid} {
+      function classOk(d) {
+        return d.keys().hasOnly(['owner', 'termId', 'code', 'size', 'open', 'published', 'data', 'createdAt', 'updatedAt'])
+          && d.owner == request.auth.uid && d.size is int && d.size >= 1 && d.size <= 60
+          && d.open is bool && d.published is bool && mText(d.data, 2, 300000);
+      }
+      allow get, list, delete: if mSigned() && resource.data.owner == request.auth.uid;
+      allow create: if mSigned() && classOk(request.resource.data);
+      allow update: if mSigned() && resource.data.owner == request.auth.uid && classOk(request.resource.data);
+
+      // 자리(번호가 문서 이름이라 한 번호에 한 명만)
+      match /seats/{no} {
+        function seatOk(d) {
+          return d.keys().hasOnly(['uid', 'pid', 'name', 'placeholder', 'demo', 'card', 'joinedAt', 'updatedAt'])
+            && d.uid is string && d.pid is string && mText(d.name, 1, 12)
+            && d.placeholder is bool && d.demo is bool && mText(d.card, 0, 65536);
+        }
+        function noOk() { return no.matches('^[0-9]{1,2}$') && int(no) >= 1 && int(no) <= get(mClassPath(cid)).data.size; }
+        function classOpen() { return get(mClassPath(cid)).data.open == true; }
+        function studentSeat(d) { return d.uid == request.auth.uid && d.placeholder == false && d.demo == false && mOwnsPid(d.pid); }
+        allow get, list: if mOwnsClass(cid) || (mSigned() && resource.data.uid == request.auth.uid);
+        allow create: if seatOk(request.resource.data) && noOk()
+          && (mOwnsClass(cid) || (mSigned() && studentSeat(request.resource.data) && classOpen()));
+        allow update: if seatOk(request.resource.data) && (
+          mOwnsClass(cid)
+          || (mSigned() && resource.data.uid == request.auth.uid && request.resource.data.pid == resource.data.pid && studentSeat(request.resource.data))
+          || (mSigned() && resource.data.placeholder == true && studentSeat(request.resource.data) && classOpen()));
+        allow delete: if mOwnsClass(cid) || (mSigned() && resource.data.uid == request.auth.uid);
+      }
+    }
+
+    // 입장 코드 → 반 공개 정보(학교·학년·반·인원·모집 중). 코드를 아는 사람만 하나씩 읽는다.
+    match /modum_codes/{code} {
+      allow get: if true;
+      allow create: if mSigned() && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(['cid', 'owner', 'info']) && mText(request.resource.data.info, 2, 2000);
+      allow update: if mSigned() && resource.data.owner == request.auth.uid && request.resource.data.owner == resource.data.owner
+        && request.resource.data.keys().hasOnly(['cid', 'owner', 'info']) && mText(request.resource.data.info, 2, 2000);
+      allow delete: if mSigned() && resource.data.owner == request.auth.uid;
+    }
+
+    // 학생의 결(주인만). 선생님과 같은 조 친구는 자리·모둠 문서에 든 사본으로 본다.
+    match /modum_students/{pid} {
+      allow get, delete: if mSigned() && resource.data.owner == request.auth.uid;
+      allow create: if mPid(pid) && mSigned() && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(['owner', 'name', 'card', 'createdAt', 'updatedAt'])
+        && mText(request.resource.data.name, 1, 12) && mText(request.resource.data.card, 0, 65536);
+      allow update: if mSigned() && resource.data.owner == request.auth.uid && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(['owner', 'name', 'card', 'createdAt', 'updatedAt'])
+        && mText(request.resource.data.name, 1, 12) && mText(request.resource.data.card, 0, 65536);
+    }
+    // 원자료(문항 응답·생년월일·사주 원국): 학생 본인만
+    match /modum_raw/{pid} {
+      allow get, delete: if mOwnsPid(pid);
+      allow create, update: if mOwnsPid(pid)
+        && request.resource.data.keys().hasOnly(['data', 'updatedAt']) && mText(request.resource.data.data, 2, 131072);
+    }
+    match /modum_accounts/{uid} {
+      allow get, delete: if mSigned() && request.auth.uid == uid;
+      allow create, update: if mSigned() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['pid']) && mOwnsPidAfter(request.resource.data.pid);
+    }
+
+    // 공개된 조 묶음: 선생님과 그 조 학생만
+    match /modum_groups/{gid} {
+      allow get, list: if mSigned() && (resource.data.owner == request.auth.uid || request.auth.uid in resource.data.uids);
+      allow create, update: if mSigned() && request.resource.data.owner == request.auth.uid && mOwnsClass(request.resource.data.cid)
+        && request.resource.data.keys().hasOnly(['owner', 'cid', 'uids', 'data', 'updatedAt'])
+        && request.resource.data.uids is list && mText(request.resource.data.data, 2, 600000);
+      allow delete: if mSigned() && resource.data.owner == request.auth.uid;
+    }

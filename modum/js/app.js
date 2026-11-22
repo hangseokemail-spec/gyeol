@@ -15,7 +15,7 @@ import { h, rich, renderSections, renderBlock, renderCards, compactSection, auto
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
 import { josa } from './util/text.js';
 import { groupSizes, sizeOptions, sizesLabel, sizesWords, checkSizes, sum } from './groupSizes.js';
-import { makePlans, evaluate, describePlan, ACTIVITY_ROLES } from './grouping.js';
+import { makePlans, evaluate, describePlan, ACTIVITY } from './grouping.js';
 
 const APP = '모둠결';
 const $app = document.getElementById('app');
@@ -257,7 +257,13 @@ async function viewLogin(ctx) {
   } },
   h('label', { class: 'label', for: 't-email', text: '이메일' }), email,
   h('label', { class: 'label', for: 't-pw', text: '비밀번호' }), pw.el, tErr,
-  h('button', { class: 'btn btn-board', type: 'submit', text: '로그인' }));
+  h('button', { class: 'btn btn-board', type: 'submit', text: '로그인' }),
+  h('p', { class: 'center' }, h('button', { type: 'button', class: 'btn-text', text: '비밀번호를 잊었어요', onclick: async () => {
+    tErr.textContent = ''; clearInvalid(tForm);
+    const v = email.value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return fail(tErr, email, '비밀번호를 다시 정할 이메일을 위 칸에 먼저 적어 주세요.');
+    try { toast(await store.teacherResetPassword(v)); } catch (x) { tErr.textContent = x.message; }
+  } })));
   const tPanel = h('section', { id: 'panel-teacher', role: 'tabpanel', 'aria-labelledby': 'tab-teacher' },
     h('h2', { class: 'sheet-title', text: '선생님 로그인' }),
     h('p', { class: 'sheet-lead', text: '학년과 반을 만들고, 반마다 들어올 링크를 한꺼번에 받아요.' }),
@@ -309,14 +315,14 @@ async function viewSignup() {
   const name = h('input', { class: 'field', id: 'su-name', maxlength: '12', autocomplete: 'name', placeholder: '예: 최항석' });
   const school = h('input', { class: 'field', id: 'su-school', maxlength: '30', placeholder: '예: 새봄고등학교' });
   const email = h('input', { class: 'field', id: 'su-email', type: 'email', inputmode: 'email', autocomplete: 'username', placeholder: 'school@example.com' });
-  const pw = pwField('su-pw', '4자 이상', 'new-password');
+  const pw = pwField('su-pw', '6자 이상', 'new-password');
   const err = h('p', { class: 'err', role: 'alert' });
   const form = h('form', { novalidate: true, onsubmit: async (e) => {
     e.preventDefault(); err.textContent = ''; clearInvalid(form);
     if (!name.value.trim()) return fail(err, name, '이름을 적어 주세요.');
     if (!school.value.trim()) return fail(err, school, '학교 이름을 적어 주세요. 학생 화면의 반 문패에 나와요.');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.value.trim())) return fail(err, email, '이메일 모양을 확인해 주세요.');
-    if (pw.input.value.length < 4) return fail(err, pw.input, '비밀번호는 4자 이상으로 정해 주세요.');
+    if (pw.input.value.length < 6) return fail(err, pw.input, '비밀번호는 6자 이상으로 정해 주세요.');
     try { await store.teacherSignUp({ name: name.value, school: school.value, email: email.value, password: pw.input.value }); toast('계정을 만들었어요'); go('/t'); } catch (x) { err.textContent = x.message; }
   } },
   h('label', { class: 'label', for: 'su-name', text: '이름' }), name,
@@ -353,42 +359,32 @@ async function viewTeacherHome(ctx) {
     h('div', { class: 'after' }, btn('로그아웃', () => { store.signOutTeacher(); toast('로그아웃했어요'); go('/'); }, 'btn-text')));
 }
 
-// ====================================================================== 선생님: 새 학년 만들기
-async function viewNewTerm() {
-  document.title = `새 학년 만들기 | ${APP}`;
-  const T = store.teacher();
-  const nowY = new Date().getFullYear();
-  const st = { year: new Date().getMonth() >= 9 ? nowY + 1 : nowY, semester: 1, grade: 1, title: '', activity: 'general', count: 8, base: 24, perGroup: 4, modeAll: 'more', classes: [] };
-  const syncClasses = () => {
-    const old = st.classes;
-    st.classes = Array.from({ length: st.count }, (_, i) => old[i] ? old[i] : { no: i + 1, size: st.base, mode: st.modeAll, custom: null });
-  };
-  syncClasses();
-  const sizesOf = (c) => (c.mode === 'custom' && c.custom ? c.custom : groupSizes(c.size, st.perGroup, c.mode));
-
-  const stepper = (value, min, max, onChange, label) => {
-    const out = h('output', { class: 'step-val', 'aria-live': 'polite', text: String(value) });
-    const set = (v) => { value = Math.max(min, Math.min(max, v)); out.textContent = String(value); onChange(value); };
-    return h('div', { class: 'stepper', role: 'group', 'aria-label': label }, h('button', { type: 'button', class: 'step-btn', 'aria-label': `${label} 줄이기`, text: '−', onclick: () => set(value - 1) }), out, h('button', { type: 'button', class: 'step-btn', 'aria-label': `${label} 늘리기`, text: '+', onclick: () => set(value + 1) }));
-  };
-  const rowsBox = h('div', { class: 'class-rows' });
+/** 반별 인원·조 인원 고치기 칸(새 학년 만들기와 나중에 고치기에서 같이 씀)
+ *  st = { perGroup, modeAll, classes:[{ no, size, mode, custom }] } */
+function rowsEditor(st, onChange = () => {}) {
+  const box = h('div', { class: 'class-rows' });
   const summary = h('p', { class: 'summary-line' });
-  const drawRows = () => {
-    put(rowsBox, st.classes.map((c, idx) => {
+  const sizesOf = (c) => (c.mode === 'custom' && c.custom ? c.custom : groupSizes(c.size, st.perGroup, c.mode));
+  const draw = () => {
+    put(box, st.classes.map((c) => {
       const opts = sizeOptions(c.size, st.perGroup);
       const sizes = sizesOf(c);
       const chk = checkSizes(sizes, c.size);
       const sizeIn = h('input', { class: 'field field-num', type: 'number', inputmode: 'numeric', min: '2', max: String(store.LIMITS.classSize), value: String(c.size), 'aria-label': `${c.no}반 인원` });
-      sizeIn.addEventListener('change', () => { const v = Math.max(2, Math.min(store.LIMITS.classSize, Math.floor(+sizeIn.value || 0))); c.size = v; if (c.mode === 'custom') c.custom = groupSizes(v, st.perGroup, 'more'); drawRows(); });
-      const chips = opts.length > 1 ? h('div', { class: 'size-chips' }, opts.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c.mode === o.mode), onclick: () => { c.mode = o.mode; c.custom = null; drawRows(); }, text: o.mode === 'more' ? `조 하나 더 ${o.sizes.join('·')}` : `조 수 그대로 ${o.sizes.join('·')}` })), h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c.mode === 'custom'), onclick: () => { c.mode = 'custom'; c.custom = sizesOf({ ...c, mode: c.mode === 'custom' ? 'more' : c.mode }).slice(); drawRows(); }, text: '직접' }))
-        : h('div', { class: 'size-chips' }, h('span', { class: 'chip chip-static', text: `딱 맞아요 ${sizes.join('·')}` }), h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c.mode === 'custom'), onclick: () => { c.mode = 'custom'; c.custom = sizes.slice(); drawRows(); }, text: '직접' }));
+      sizeIn.addEventListener('change', () => { const v = Math.max(2, Math.min(store.LIMITS.classSize, Math.floor(+sizeIn.value || 0))); c.size = v; if (c.mode === 'custom') c.custom = groupSizes(v, st.perGroup, 'more'); draw(); });
+      const customBtn = h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c.mode === 'custom'), onclick: () => { if (c.mode !== 'custom') { c.custom = sizes.slice(); c.mode = 'custom'; } draw(); }, text: '직접' });
+      const chips = h('div', { class: 'size-chips' },
+        opts.length > 1
+          ? opts.map((o) => h('button', { type: 'button', class: 'chip', 'aria-pressed': String(c.mode === o.mode), onclick: () => { c.mode = o.mode; c.custom = null; draw(); }, text: o.mode === 'more' ? `조 하나 더 ${o.sizes.join('·')}` : `조 수 그대로 ${o.sizes.join('·')}` }))
+          : h('span', { class: 'chip chip-static', text: `딱 맞아요 ${groupSizes(c.size, st.perGroup).join('·')}` }),
+        customBtn);
       const custom = c.mode === 'custom' ? h('div', { class: 'custom-sizes' },
         c.custom.map((s, gi) => h('span', { class: 'cs-item' }, h('span', { class: 'cs-label', text: `${gi + 1}조` }),
-          h('button', { type: 'button', class: 'cs-btn', 'aria-label': `${gi + 1}조 줄이기`, text: '−', onclick: () => { if (c.custom[gi] > 1) c.custom[gi]--; drawRows(); } }),
+          h('button', { type: 'button', class: 'cs-btn', 'aria-label': `${gi + 1}조 줄이기`, text: '−', onclick: () => { if (c.custom[gi] > 1) c.custom[gi]--; draw(); } }),
           h('span', { class: 'cs-val', text: String(s) }),
-          h('button', { type: 'button', class: 'cs-btn', 'aria-label': `${gi + 1}조 늘리기`, text: '+', onclick: () => { c.custom[gi]++; drawRows(); } }))),
-        h('button', { type: 'button', class: 'cs-add', text: '조 더하기', onclick: () => { c.custom.push(1); drawRows(); } }),
-        c.custom.length > 1 ? h('button', { type: 'button', class: 'cs-add', text: '조 빼기', onclick: () => { c.custom.pop(); drawRows(); } }) : null) : null;
+          h('button', { type: 'button', class: 'cs-btn', 'aria-label': `${gi + 1}조 늘리기`, text: '+', onclick: () => { c.custom[gi]++; draw(); } }))),
+        h('button', { type: 'button', class: 'cs-add', text: '조 더하기', onclick: () => { c.custom.push(1); draw(); } }),
+        c.custom.length > 1 ? h('button', { type: 'button', class: 'cs-add', text: '조 빼기', onclick: () => { c.custom.pop(); draw(); } }) : null) : null;
       return h('div', { class: `class-row${chk.ok ? '' : ' bad'}` },
         h('span', { class: 'cr-name', text: `${c.no}반` }),
         h('span', { class: 'cr-size' }, sizeIn, h('span', { text: '명' })),
@@ -399,29 +395,57 @@ async function viewNewTerm() {
     const bad = st.classes.filter((c) => !checkSizes(sizesOf(c), c.size).ok).length;
     summary.textContent = `${st.classes.length}개 반, 학생 ${total}명, 조 ${groups}개${bad ? ` — 인원이 안 맞는 반이 ${bad}개 있어요` : ''}`;
     summary.classList.toggle('bad', !!bad);
+    onChange();
   };
+  const firstBad = () => st.classes.find((c) => !checkSizes(sizesOf(c), c.size).ok);
+  return { box, summary, draw, sizesOf, firstBad };
+}
+function stepper(value, min, max, onChange, label) {
+  const out = h('output', { class: 'step-val', 'aria-live': 'polite', text: String(value) });
+  const set = (v) => { value = Math.max(min, Math.min(max, v)); out.textContent = String(value); onChange(value); };
+  const el = h('div', { class: 'stepper', role: 'group', 'aria-label': label }, h('button', { type: 'button', class: 'step-btn', 'aria-label': `${label} 줄이기`, text: '−', onclick: () => set(value - 1) }), out, h('button', { type: 'button', class: 'step-btn', 'aria-label': `${label} 늘리기`, text: '+', onclick: () => set(value + 1) }));
+  el.setValue = (v) => { value = v; out.textContent = String(v); };
+  return el;
+}
+function activityPicker(value, onPick) {
+  const note = h('p', { class: 'act-note', text: ACTIVITY[value] ? ACTIVITY[value].desc : '' });
+  const segEl = seg('활동 종류', Object.entries(ACTIVITY).map(([k, a]) => [k, a.label]), value, (v) => { note.textContent = ACTIVITY[v].desc; onPick(v); });
+  return h('div', { class: 'act-pick' }, segEl, note);
+}
+
+// ====================================================================== 선생님: 새 학년 만들기
+async function viewNewTerm() {
+  document.title = `새 학년 만들기 | ${APP}`;
+  const T = store.teacher();
+  const nowY = new Date().getFullYear();
+  const st = { year: new Date().getMonth() >= 9 ? nowY + 1 : nowY, semester: 1, grade: 1, activity: 'general', count: 8, base: 24, perGroup: 4, modeAll: 'more', classes: [] };
+  const sync = () => { const old = st.classes; st.classes = Array.from({ length: st.count }, (_, i) => old[i] || { no: i + 1, size: st.base, mode: st.modeAll, custom: null }); };
+  sync();
+  const ed = rowsEditor(st);
+  const yearSel = h('select', { class: 'field field-year', 'aria-label': '학년도' }, Array.from({ length: 12 }, (_, i) => nowY - 1 + i).map((y) => h('option', { value: String(y), selected: y === st.year ? true : null, text: `${y}학년도` })));
+  yearSel.addEventListener('change', () => { st.year = +yearSel.value; });
   const pasteArea = h('textarea', { class: 'field', rows: '3', placeholder: '예: 17 18 17 16 17 18 …  (엑셀 한 줄이나 한 열을 그대로 붙여 넣어도 돼요)' });
+  const countStep = stepper(st.count, 1, store.LIMITS.classes, (v) => { st.count = v; sync(); ed.draw(); }, '학급 수');
   const applyPaste = () => {
     const nums = (pasteArea.value.match(/\d+/g) || []).map(Number).filter((x) => x >= 2 && x <= store.LIMITS.classSize);
     if (!nums.length) { toast('숫자를 찾지 못했어요'); return; }
-    st.count = Math.min(store.LIMITS.classes, nums.length); countStep.querySelector('output').textContent = String(st.count);
+    st.count = Math.min(store.LIMITS.classes, nums.length); countStep.setValue(st.count);
     st.classes = nums.slice(0, st.count).map((n, i) => ({ no: i + 1, size: n, mode: st.modeAll, custom: null }));
-    drawRows(); toast(`${st.count}개 반 인원을 넣었어요`);
+    ed.draw(); toast(`${st.count}개 반 인원을 넣었어요`);
   };
-  const countStep = stepper(st.count, 1, store.LIMITS.classes, (v) => { st.count = v; syncClasses(); drawRows(); }, '학급 수');
   const baseIn = h('input', { class: 'field field-num', type: 'number', inputmode: 'numeric', min: '2', max: String(store.LIMITS.classSize), value: String(st.base), 'aria-label': '기본 인원' });
-  baseIn.addEventListener('change', () => { st.base = Math.max(2, Math.min(store.LIMITS.classSize, Math.floor(+baseIn.value || 0))); baseIn.value = String(st.base); st.classes.forEach((c) => { c.size = st.base; if (c.mode === 'custom') c.custom = null, c.mode = st.modeAll; }); drawRows(); });
-  const perStep = stepper(st.perGroup, store.LIMITS.perGroupMin, store.LIMITS.perGroupMax, (v) => { st.perGroup = v; st.classes.forEach((c) => { if (c.mode === 'custom') { c.mode = st.modeAll; c.custom = null; } }); drawRows(); }, '조별 인원');
-  const modeAll = seg('나머지 처리', [['more', '조 하나 더'], ['fewer', '조 수 그대로']], st.modeAll, (v) => { st.modeAll = v; st.classes.forEach((c) => { if (c.mode !== 'custom') c.mode = v; }); drawRows(); });
+  baseIn.addEventListener('change', () => { st.base = Math.max(2, Math.min(store.LIMITS.classSize, Math.floor(+baseIn.value || 0))); baseIn.value = String(st.base); st.classes.forEach((c) => { c.size = st.base; if (c.mode === 'custom') { c.custom = null; c.mode = st.modeAll; } }); ed.draw(); });
+  const perStep = stepper(st.perGroup, store.LIMITS.perGroupMin, store.LIMITS.perGroupMax, (v) => { st.perGroup = v; st.classes.forEach((c) => { if (c.mode === 'custom') { c.mode = st.modeAll; c.custom = null; } }); ed.draw(); }, '조별 인원');
+  const modeAll = seg('나머지 처리', [['more', '조 하나 더'], ['fewer', '조 수 그대로']], st.modeAll, (v) => { st.modeAll = v; st.classes.forEach((c) => { if (c.mode !== 'custom') c.mode = v; }); ed.draw(); });
   const title = h('input', { class: 'field', maxlength: '24', placeholder: '예: 생명과학 실험 조' });
   const err = h('p', { class: 'err', role: 'alert' });
   const make = btn('반 만들고 링크 받기', async () => {
     err.textContent = '';
-    const bad = st.classes.find((c) => !checkSizes(sizesOf(c), c.size).ok);
+    const bad = ed.firstBad();
     if (bad) { err.textContent = `${bad.no}반은 조 인원의 합이 반 인원과 맞지 않아요.`; return; }
     make.disabled = true;
     try {
-      const term = await store.createTerm({ year: st.year, semester: st.semester, grade: st.grade, title: title.value, perGroup: st.perGroup, activity: st.activity, classes: st.classes.map((c) => ({ no: c.no, size: c.size, mode: c.mode, sizes: sizesOf(c) })) });
+      const term = await store.createTerm({ year: st.year, semester: st.semester, grade: st.grade, title: title.value, perGroup: st.perGroup, activity: st.activity, classes: st.classes.map((c) => ({ no: c.no, size: c.size, mode: c.mode, sizes: ed.sizesOf(c) })) });
       toast(`${st.classes.length}개 반을 만들었어요`);
       go(`/t/term/${term.id}`);
     } catch (x) { err.textContent = x.message; make.disabled = false; }
@@ -429,17 +453,17 @@ async function viewNewTerm() {
   page('page-teacher wrap',
     h('a', { class: 'back', href: '#/t', text: '내 학년' }),
     h('h1', { class: 'page-title', text: '새 학년 만들기' }),
-    h('p', { class: 'muted', text: `${T.school}의 반을 한꺼번에 만들어요. 다 만들면 반마다 들어올 링크와 입장 코드가 생겨요.` }),
+    h('p', { class: 'muted', text: `${T.school}의 반을 한꺼번에 만들어요. 다 만들면 반마다 들어올 링크와 입장 코드가 생겨요. 인원과 조는 만든 뒤에도 고칠 수 있어요.` }),
     h('section', { class: 'step-card' },
       h('h2', { class: 'step-title' }, h('span', { class: 'step-no', text: '1' }), '어느 학년인가요'),
       h('div', { class: 'grid2' },
-        h('div', {}, h('span', { class: 'label', text: '학년도' }), seg('학년도', [[nowY, `${nowY}`], [nowY + 1, `${nowY + 1}`]], st.year, (v) => { st.year = v; })),
+        h('div', {}, h('span', { class: 'label', text: '학년도' }), yearSel),
         h('div', {}, h('span', { class: 'label', text: '학기' }), seg('학기', [[1, '1학기'], [2, '2학기']], st.semester, (v) => { st.semester = v; }))),
       h('span', { class: 'label', text: '학년' }), seg('학년', [[1, '1학년'], [2, '2학년'], [3, '3학년']], st.grade, (v) => { st.grade = v; }),
       h('label', { class: 'label' }, '이름표 ', h('span', { class: 'hint', text: '없어도 돼요' })), title,
       h('span', { class: 'label', text: '어떤 활동의 조인가요' }),
-      seg('활동 종류', Object.entries(ACT_LABEL), st.activity, (v) => { st.activity = v; }),
-      h('p', { class: 'fine', text: '활동 종류에 따라 조 안의 역할 이름이 바뀌어요. 실험이면 실험 진행, 기록·시간 지킴, 가설 세우기처럼요.' })),
+      activityPicker(st.activity, (v) => { st.activity = v; }),
+      h('p', { class: 'fine', text: '활동에 따라 조마다 꼭 들어가야 할 친구가 달라지고, 역할 이름도 바뀌어요. 반마다 조를 짤 때 다시 고를 수 있어요.' })),
     h('section', { class: 'step-card' },
       h('h2', { class: 'step-title' }, h('span', { class: 'step-no', text: '2' }), '반은 몇 개, 몇 명인가요'),
       h('div', { class: 'grid2' },
@@ -451,18 +475,91 @@ async function viewNewTerm() {
       h('div', { class: 'grid2' },
         h('div', {}, h('span', { class: 'label', text: '조별 인원' }), perStep),
         h('div', {}, h('span', { class: 'label', text: '딱 나눠지지 않을 때' }), modeAll)),
-      h('p', { class: 'fine', text: '예를 들어 17명을 4명씩 나누면 "조를 하나 더"는 4·4·3·3·3, "조 수 그대로"는 5·4·4·4가 돼요. 반마다 다르게 고르거나 직접 고칠 수도 있어요.' }),
+      h('p', { class: 'fine', text: '예를 들어 17명을 4명씩 나누면 "조 하나 더"는 4·4·3·3·3, "조 수 그대로"는 5·4·4·4가 돼요. 반마다 다르게 고르거나 직접 고칠 수도 있어요.' }),
       h('h3', { class: 'mini-title', text: '반마다 조 인원 확인' }),
-      rowsBox, summary),
+      ed.box, ed.summary),
     err, make);
-  drawRows();
+  ed.draw();
+}
+
+/** 만든 뒤에 반 인원·조 인원 고치기(학년 전체 또는 반 하나) */
+function editSizesSheet(term, only, done) {
+  const classes = (only ? term.classes.filter((c) => c.id === only) : term.classes).map((c) => ({ id: c.id, no: c.no, size: c.size, mode: c.mode || 'more', custom: c.mode === 'custom' ? c.sizes.slice() : null, orig: c }));
+  const st = { perGroup: term.perGroup || 4, modeAll: 'more', classes };
+  const ed = rowsEditor(st);
+  const perStep = stepper(st.perGroup, store.LIMITS.perGroupMin, store.LIMITS.perGroupMax, (v) => { st.perGroup = v; st.classes.forEach((c) => { if (c.mode === 'custom') { c.mode = 'more'; c.custom = null; } }); ed.draw(); }, '조별 인원');
+  const err = h('p', { class: 'err', role: 'alert' });
+  const addBtn = !only ? btn('반 더하기', () => { const no = Math.max(0, ...st.classes.map((c) => c.no)) + 1; st.classes.push({ id: null, no, size: st.classes.length ? st.classes[st.classes.length - 1].size : 24, mode: 'more', custom: null }); ed.draw(); }, 'btn-line btn-sm') : null;
+  const dropBtn = !only ? btn('마지막 반 빼기', () => {
+    const last = st.classes[st.classes.length - 1];
+    if (!last) return;
+    if (last.orig && (last.orig.joined || 0) > 0) { err.textContent = `${last.no}반에는 학생이 들어와 있어서 뺄 수 없어요. 출석부에서 먼저 정리해 주세요.`; return; }
+    st.classes.pop(); ed.draw();
+  }, 'btn-line btn-sm') : null;
+  const saveBtn = btn('고친 내용 저장', async () => {
+    err.textContent = '';
+    const bad = ed.firstBad(); if (bad) { err.textContent = `${bad.no}반은 조 인원의 합이 반 인원과 맞지 않아요.`; return; }
+    saveBtn.disabled = true;
+    try {
+      if (!only && st.perGroup !== term.perGroup) await store.updateTerm(term.id, { perGroup: st.perGroup });
+      for (const c of st.classes) {
+        const sizes = ed.sizesOf(c);
+        if (c.id) { const o = c.orig; if (o.size !== c.size || o.mode !== c.mode || (o.sizes || []).join() !== sizes.join()) await store.updateClass(c.id, { size: c.size, mode: c.mode, sizes }); }
+        else await store.addClass(term.id, { no: c.no, size: c.size, mode: c.mode, sizes });
+      }
+      if (!only) for (const c of term.classes) if (!st.classes.some((x) => x.id === c.id)) await store.deleteClass(c.id);
+      s.close(); toast('고친 인원과 조를 저장했어요'); done();
+    } catch (x) { err.textContent = x.message; saveBtn.disabled = false; }
+  }, 'btn-board');
+  const s = openSheet(only ? '반 인원과 조 고치기' : '반 인원과 조 고치기',
+    h('p', { class: 'muted small', text: '이미 짠 조가 있으면 저장한 뒤 조 짜기에서 다시 섞어 주세요. 학생이 고른 번호는 그대로 남아요.' }),
+    !only ? h('div', { class: 'grid2' }, h('div', {}, h('span', { class: 'label', text: '조별 인원' }), perStep), h('div', { class: 'btn-row-tight sheet-btns' }, addBtn, dropBtn)) : null,
+    ed.box, ed.summary, err, h('div', { class: 'btn-col' }, saveBtn));
+  ed.draw();
+}
+
+// ───────────── 안내문(팝업에서 고치고 복사)
+const NOTICE_DEFAULT = '[{학년}학년 {반}반] 모둠결 검사 링크예요.\n번호, 이름, 생년월일을 정확히 넣고 7분쯤 걸리는 검사를 해 주세요. 비밀번호는 나만 아는 걸로 정해요.\n{링크}\n(링크가 안 열리면 입장 코드: {코드})';
+const fillNotice = (tpl, c) => String(tpl || NOTICE_DEFAULT).replaceAll('{학년}', c.grade).replaceAll('{반}', c.no).replaceAll('{링크}', classUrl(c)).replaceAll('{코드}', c.code);
+const toTemplate = (text, c) => text.replaceAll(classUrl(c), '{링크}').replaceAll(c.code, '{코드}').replaceAll(`${c.grade}학년 ${c.no}반`, '{학년}학년 {반}반');
+function noticeSheet(term, c, done) {
+  const area = h('textarea', { class: 'field notice-area', rows: '8', 'aria-label': `${c.no}반 안내문` });
+  area.value = fillNotice(term.notice, c);
+  const s = openSheet(`${c.grade}학년 ${c.no}반 안내문`,
+    h('p', { class: 'muted small', text: '그대로 복사해도 되고, 고친 뒤 복사해도 돼요. 반 단체 대화방에 붙여 넣으면 링크가 바로 눌려요.' }),
+    area,
+    h('div', { class: 'btn-row-tight notice-btns' },
+      btn('복사하기', () => copyWithToast(area.value, `${c.no}반 안내문을 복사했어요`), 'btn-board'),
+      btn('이 문구를 모든 반에 쓰기', async () => {
+        const tpl = toTemplate(area.value, c);
+        if (!tpl.includes('{링크}')) { toast('링크가 빠져 있어요. 링크 줄을 남겨 주세요.'); return; }
+        await store.updateTerm(term.id, { notice: tpl }); term.notice = tpl; toast('모든 반 안내문을 이 문구로 바꿨어요'); done && done();
+      }, 'btn-line'),
+      btn('처음 문구로', () => { area.value = fillNotice(NOTICE_DEFAULT, c); }, 'btn-text')));
+  area.focus();
+  return s;
+}
+function allNoticeSheet(term, done) {
+  const area = h('textarea', { class: 'field notice-area', rows: '7', 'aria-label': '모든 반 안내문 문구' });
+  area.value = term.notice || NOTICE_DEFAULT;
+  const first = term.classes[0];
+  const preview = h('pre', { class: 'notice-preview' });
+  const upd = () => { preview.textContent = first ? fillNotice(area.value, first) : ''; };
+  area.addEventListener('input', upd); upd();
+  const allText = () => term.classes.map((c) => fillNotice(area.value, c)).join('\n\n');
+  openSheet('모든 반 안내문',
+    h('p', { class: 'muted small' }, '반마다 바뀌는 칸: ', h('code', { text: '{학년}' }), ' ', h('code', { text: '{반}' }), ' ', h('code', { text: '{링크}' }), ' ', h('code', { text: '{코드}' }), '. 나머지 글은 마음대로 고쳐도 돼요.'),
+    area,
+    first ? h('p', { class: 'label', text: `${first.no}반에 보낼 모습` }) : null, preview,
+    h('div', { class: 'btn-row-tight notice-btns' },
+      btn('모든 반 안내문 복사하기', () => copyWithToast(allText(), `${term.classes.length}개 반 안내문을 복사했어요`), 'btn-board'),
+      btn('이 문구 저장', async () => { if (!area.value.includes('{링크}')) { toast('{링크} 칸을 남겨 주세요'); return; } await store.updateTerm(term.id, { notice: area.value }); term.notice = area.value; toast('저장했어요. 반마다 안내문을 열면 이 문구로 나와요.'); done && done(); }, 'btn-line'),
+      btn('처음 문구로', () => { area.value = NOTICE_DEFAULT; upd(); }, 'btn-text')),
+    h('p', { class: 'fine', text: '반 단체 대화방마다 따로 보내려면 반 카드의 "안내문"을 눌러 그 반 것만 복사하세요.' }));
 }
 
 // ====================================================================== 선생님: 학년(반 링크 모음)
 const classUrl = (c) => linkTo(`/c/${c.code}`);
-function noticeText(c) {
-  return `[${c.grade}학년 ${c.no}반] 모둠결 검사 링크예요.\n번호, 이름, 생년월일을 정확히 넣고 7분쯤 걸리는 검사를 해 주세요. 비밀번호는 나만 아는 걸로 정해요.\n${classUrl(c)}\n(링크가 안 열리면 입장 코드: ${c.code})`;
-}
 function showQr(c) {
   let svg = '';
   try { const qr = window.qrcode(0, 'M'); qr.addData(classUrl(c)); qr.make(); svg = qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) { console.warn(e); }
@@ -479,7 +576,7 @@ async function viewTerm(ctx, id) {
   if (!term) { emptyState('학년을 찾을 수 없어요', '지워졌거나 주소가 잘못됐어요.', [linkBtn('내 학년', '#/t')]); return; }
   document.title = `${term.grade}학년 반 링크 | ${APP}`;
   const all = term.classes.map((c) => `[${c.grade}학년 ${c.no}반] ${classUrl(c)}`).join('\n');
-  const allNotice = term.classes.map(noticeText).join('\n\n');
+  const again = () => route();
   const del = () => {
     const s = openSheet('이 학년 지우기',
       h('p', { text: `${term.grade}학년 ${term.classes.length}개 반의 링크, 참여 기록, 조 편성이 모두 지워져요. 학생 각자의 결은 학생 것으로 남아요. 되돌릴 수 없어요.` }),
@@ -489,8 +586,11 @@ async function viewTerm(ctx, id) {
     h('a', { class: 'back', href: '#/t', text: '내 학년' }),
     h('div', { class: 'head-row' },
       h('div', {}, h('p', { class: 'eyebrow-name', text: `${term.year}학년도 ${term.semester}학기, 활동: ${ACT_LABEL[term.activity] || '일반'}` }), h('h1', { class: 'page-title', text: `${term.grade}학년${term.title ? ` ${term.title}` : ''}` })),
-      h('div', { class: 'btn-row-tight' }, btn('전체 링크 복사', () => copyWithToast(all, `${term.classes.length}개 반 링크를 복사했어요`), 'btn-board btn-sm'), btn('반별 안내문 복사', () => copyWithToast(allNotice, '안내문을 복사했어요'), 'btn-line btn-sm'))),
-    h('p', { class: 'muted small', text: '반마다 링크를 반 단체 대화방에 올려 주세요. 반별 안내문에는 링크와 입장 코드, 짧은 설명이 들어 있어요.' }),
+      h('div', { class: 'btn-row-tight' },
+        btn('전체 링크 복사', () => copyWithToast(all, `${term.classes.length}개 반 링크를 복사했어요`), 'btn-board btn-sm'),
+        btn('모든 반 안내문', () => allNoticeSheet(term, again), 'btn-line btn-sm'),
+        btn('반 인원·조 고치기', () => editSizesSheet(term, null, again), 'btn-line btn-sm'))),
+    h('p', { class: 'muted small', text: '반마다 링크나 안내문을 반 단체 대화방에 올려 주세요. 안내문은 눌러서 고친 뒤 복사할 수 있어요.' }),
     localNote(),
     h('div', { class: 'class-grid' }, term.classes.map((c) => {
       const pct = c.size ? Math.round((c.done / c.size) * 100) : 0;
@@ -502,7 +602,7 @@ async function viewTerm(ctx, id) {
         h('p', { class: 'cc-code' }, '입장 코드 ', h('strong', { text: c.code })),
         h('div', { class: 'cc-btns' },
           btn('링크', () => copyWithToast(classUrl(c), `${c.no}반 링크를 복사했어요`), 'btn-line btn-sm'),
-          btn('안내문', () => copyWithToast(noticeText(c), `${c.no}반 안내문을 복사했어요`), 'btn-line btn-sm'),
+          btn('안내문', () => noticeSheet(term, c, again), 'btn-line btn-sm'),
           btn('QR', () => showQr(c), 'btn-line btn-sm'),
           linkBtn('반 열기', `#/t/class/${c.id}`, 'btn-board btn-sm')));
     })),
@@ -534,7 +634,7 @@ async function viewClass(ctx, cid) {
   let C = await store.getClass(cid);
   if (!ctx.alive()) return;
   const term = C.term || {};
-  const activity = term.activity || 'general';
+  let activity = C.activity || term.activity || 'general';
   document.title = `${C.grade}학년 ${C.no}반 | ${APP}`;
   let tab = ctx.query.get('tab') || (C.plan ? 'plan' : 'roll');
   const body = h('div', { class: 'class-body' });
@@ -561,12 +661,13 @@ async function viewClass(ctx, cid) {
         btn('반 링크 복사', () => copyWithToast(classUrl(C), '링크를 복사했어요'), 'btn-line btn-sm'),
         btn('QR', () => showQr(C), 'btn-line btn-sm'),
         btn(C.open ? '모집 마감하기' : '모집 다시 열기', async () => { await store.updateClass(cid, { open: !C.open }); await reload(); toast(C.open ? '다시 열었어요' : '마감했어요'); drawRoll(); }, 'btn-line btn-sm'),
-        !store.remoteReady ? btn('가상 학생으로 채우기', async (e) => {
+        btn('가상 학생으로 채우기(시험용)', async (e) => {
           e.currentTarget.disabled = true;
           const n = await store.demoFill(cid, (name, no) => randomCard(name, hashSeed(`${cid}|${no}`)));
           await reload(); toast(`가상 학생 ${n}명을 채웠어요`); drawRoll();
-        }, 'btn-line btn-sm') : null),
-      !store.remoteReady ? h('p', { class: 'fine', text: '가상 학생은 미리보기에서 조 짜기를 시험해 보라고 넣는 무작위 응답이에요. 빈 번호만 채워요.' }) : null);
+        }, 'btn-line btn-sm'),
+        C.members.some((m) => m.demo) ? btn('가상 학생 모두 빼기', async () => { const n = await store.clearDemo(cid); await reload(); toast(`가상 학생 ${n}명을 뺐어요`); drawRoll(); }, 'btn-line btn-sm') : null),
+      h('p', { class: 'fine', text: '가상 학생은 조 짜기를 미리 시험해 보라고 빈 번호에 넣는 무작위 응답이에요. 실제 반에 쓰기 전에 "가상 학생 모두 빼기"로 정리해 주세요.' }));
   };
   const rollMenu = (no, m) => {
     if (!m) {
@@ -587,9 +688,22 @@ async function viewClass(ctx, cid) {
   let plans = null, pi = 0, sel = null, working = null;
   const curPlan = () => { if (plans) return plans[pi]; if (!working && C.plan) working = { groups: C.plan.groups.map((g) => g.slice()), seed: C.plan.seed || 1, saved: true }; return working; };
   const rules = () => C.rules || { locked: {}, apart: [], together: [] };
+  const run = (seed) => {
+    const P = people();
+    if (!P.length) { toast('아직 들어온 학생이 없어요'); return; }
+    plans = makePlans(P, C.sizes, rules(), { count: 3, seed, activity });
+    pi = 0; sel = null; drawPlan();
+  };
   const drawPlan = () => {
     const P = people();
-    const sizesTxt = h('p', { class: 'muted small', text: `${C.size}명, 조 인원 ${sizesLabel(C.sizes)}, 활동: ${ACT_LABEL[activity] || '일반'}` });
+    const stale = C.plan && C.plan.groups.map((g) => g.length).sort().join() !== C.sizes.slice().sort().join();
+    const sizesTxt = h('div', { class: 'plan-head' },
+      h('div', { class: 'plan-sizes' },
+        h('p', { class: 'muted small', text: `${C.size}명, 조 인원 ${sizesLabel(C.sizes)}` }),
+        btn('인원·조 고치기', () => editSizesSheet({ id: C.termId, perGroup: term.perGroup, classes: [C] }, cid, async () => { await reload(); plans = null; working = null; drawPlan(); }), 'btn-text small')),
+      h('span', { class: 'label', text: '이번 조는 어떤 활동에 쓰나요' }),
+      activityPicker(activity, async (v) => { activity = v; await store.updateClass(cid, { activity: v }); if (plans) run(plans[0].seed); else drawPlan(); }),
+      stale ? h('p', { class: 'callout-lite', text: '조 인원이 바뀌었어요. "다시 섞기"를 누르면 새 인원대로 짜요.' }) : null);
     const doneN = P.filter((p) => p.card).length;
     const pidName = (pid) => { const p = P.find((x) => x.pid === pid); return p ? `${p.no}번 ${p.name}` : '(빠진 학생)'; };
     const ruleBox = () => {
@@ -611,12 +725,6 @@ async function viewClass(ctx, cid) {
           (R.together || []).map(([x, y], i) => h('li', {}, `같이: ${pidName(x)}, ${pidName(y)} `, h('button', { type: 'button', class: 'btn-text small', text: '지우기', onclick: () => drop('together', i) })))),
         h('p', { class: 'fine', text: '고정은 아래 조 편성안에서 학생을 누른 뒤 "이 조에 고정"으로 정해요.' }));
     };
-    const run = async (seed) => {
-      if (!P.length) { toast('아직 들어온 학생이 없어요'); return; }
-      const R = rules();
-      plans = makePlans(P, C.sizes, R, { count: 3, seed });
-      pi = 0; sel = null; drawPlan();
-    };
     const current = curPlan();
     const editor = current ? planEditor(current) : h('div', { class: 'empty-card' }, h('p', { text: doneN ? `검사를 마친 학생 ${doneN}명으로 조를 짤 수 있어요. 아직 안 한 학생은 "결 없음"으로 고르게 들어가요.` : '검사를 마친 학생이 없어요. 출석부에서 진행 상황을 확인해 주세요.' }));
     put(body, sizesTxt, ruleBox(),
@@ -627,7 +735,7 @@ async function viewClass(ctx, cid) {
   const planEditor = (plan) => {
     const P = people();
     const R = rules();
-    const ev = evaluate(P, plan.groups, R);
+    const ev = evaluate(P, plan.groups, R, activity);
     const desc = describePlan(P, plan.groups, activity);
     const byPid = new Map(P.map((p) => [p.pid, p]));
     const locked = R.locked || {};
@@ -650,7 +758,7 @@ async function viewClass(ctx, cid) {
       btn('취소', () => { sel = null; drawPlan(); }, 'btn-text small')) : null;
     const isSaved = !!plan.saved && !plan.edited;
     const save = btn(isSaved ? '저장된 안이에요' : '이 안으로 정하기', async () => {
-      await store.updateClass(cid, { plan: { groups: plan.groups.map((g) => g.slice()), seed: plan.seed || 1, savedAt: new Date().toISOString() } });
+      await store.savePlan(cid, { groups: plan.groups.map((g) => g.slice()), seed: plan.seed || 1, savedAt: new Date().toISOString() });
       await reload(); plans = null; working = { groups: plan.groups.map((g) => g.slice()), seed: plan.seed || 1, saved: true };
       toast(C.published ? '바꾼 조를 저장했어요. 학생 화면에도 바로 반영돼요.' : '조 편성을 저장했어요. 조 발표 탭에서 학생들에게 공개할 수 있어요.'); drawPlan();
     }, 'btn-board', { disabled: isSaved ? true : null });
@@ -663,6 +771,7 @@ async function viewClass(ctx, cid) {
           h('h3', { class: 'gcard-title' }, h('span', { text: `${gi + 1}조` }), h('span', { class: 'small muted', text: `${g.length}명` })),
           h('div', { class: 'gcard-members' }, g.map((pid) => { const p = byPid.get(pid); return p ? memberChip(p, { selected: sel === pid, locked: Number.isInteger(locked[pid]), roles: d.roleOf[pid], onclick: () => tapChip(pid) }) : null; })),
           d.why ? h('p', { class: 'gcard-why', text: d.why }) : null,
+          (d.covers || []).length ? h('ul', { class: 'gcard-cover' }, d.covers.map((t) => h('li', { text: t }))) : null,
           d.cautions.length ? h('ul', { class: 'gcard-care' }, d.cautions.map((t) => h('li', { text: t }))) : null);
       })),
       h('div', { class: 'btn-row-tight after' }, save),
@@ -678,7 +787,7 @@ async function viewClass(ctx, cid) {
         h('strong', { text: C.published ? '학생들에게 공개했어요' : '아직 학생들에게 공개하지 않았어요' }),
         h('span', { class: 'small', text: C.published ? '학생 화면의 "우리 모둠"에서 같은 조 친구들과 모둠 총평을 볼 수 있어요.' : '공개하면 학생마다 같은 조 친구의 이름과 결, 친구 관계를 볼 수 있어요.' })),
       h('div', { class: 'btn-row-tight' },
-        btn(C.published ? '공개 취소' : '학생들에게 공개하기', async () => { await store.updateClass(cid, { published: !C.published }); await reload(); toast(C.published ? '공개했어요' : '공개를 거뒀어요'); drawPublish(); }, C.published ? 'btn-line' : 'btn-board'),
+        btn(C.published ? '공개 취소' : '학생들에게 공개하기', async (e) => { e.currentTarget.disabled = true; await store.setPublished(cid, !C.published); await reload(); toast(C.published ? '공개했어요' : '공개를 거뒀어요'); drawPublish(); }, C.published ? 'btn-line' : 'btn-board'),
         linkBtn('인쇄·칠판 화면', `#/t/print/${cid}`, 'btn-line')),
       h('div', { class: 'group-grid' }, C.plan.groups.map((g, gi) => h('section', { class: 'gcard' },
         h('h3', { class: 'gcard-title' }, h('span', { text: `${gi + 1}조` }), h('a', { class: 'small', href: `#/t/group/${cid}/${gi}`, text: '모둠 총평 보기' })),
@@ -826,7 +935,7 @@ async function viewEnter(ctx, code) {
     h('div', { class: 'enter-wrap' },
       h('div', { class: 'paper' },
         h('h1', { class: 'sheet-title', text: '우리 반 들어가기' }),
-        plate(c, `${c.size}명 중 ${c.joined}명이 들어왔어요`),
+        plate(c, c.joined == null ? `${c.size}명 반` : `${c.size}명 중 ${c.joined}명이 들어왔어요`),
         !c.open ? h('p', { class: 'callout-lite', text: '이 반은 모집이 끝났어요. 이미 들어온 학생만 다시 들어갈 수 있어요.' }) : null,
         form,
         h('p', { class: 'fine', text: '처음이면 지금 적은 비밀번호로 내 자리가 만들어져요. 다음에는 같은 이름, 생년월일, 비밀번호로 이어서 볼 수 있어요.' }),

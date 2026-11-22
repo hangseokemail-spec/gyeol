@@ -277,3 +277,21 @@ button.mchip:disabled { cursor: default; }
 .group-head { margin: 12px 0 6px; }
 .page-group { padding-top: 6px; }
 .paper .or-line { margin-top: 18px; }
+
+/* 1.1: 학년도 고르기, 활동 설명, 안내문 팝업, 받쳐 주는 짝 */
+.field-year { max-width: 220px; }
+select.field { appearance: none; -webkit-appearance: none; padding-right: 30px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%2375847D' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+.act-pick { display: grid; gap: 8px; }
+.act-pick .seg { flex-wrap: wrap; }
+.act-note { margin: 0; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--board) 8%, var(--sheet)); font-size: 14px; color: var(--ink-2); line-height: 1.6; }
+.plan-head { display: grid; gap: 6px; margin-bottom: 6px; }
+.plan-sizes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.plan-sizes p { margin: 0; }
+.notice-area { min-height: 180px; padding: 12px 14px; font-size: 15px; line-height: 1.6; resize: vertical; }
+.notice-preview { white-space: pre-wrap; word-break: keep-all; font: 400 14px/1.6 var(--sans); padding: 12px 14px; border-radius: 12px; background: var(--paper-2); margin: 0 0 6px; }
+.notice-btns { margin-top: 12px; }
+.sheet code { font-size: 13px; padding: 1px 6px; border-radius: 6px; background: var(--paper-2); }
+.sheet-btns { align-self: end; padding-top: 8px; }
+.sheet .class-rows { margin-top: 12px; }
+.gcard-cover { margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: color-mix(in srgb, var(--chalk-green) 26%, var(--sheet)); font-size: 13.5px; line-height: 1.55; color: var(--ink); }
+@media (prefers-color-scheme: dark) { .gcard-cover { background: color-mix(in srgb, var(--board) 40%, var(--sheet)); } }
