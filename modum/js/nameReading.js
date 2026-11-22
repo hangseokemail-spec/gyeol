@@ -1,6 +1,6 @@
 // 이름 풀이 [R3] — 한글 발음오행으로 이름을 읽는다 (획수는 보지 않음)
 // nameReading(name, sajuPublic) → { syllables, flow, fills, adds, oneLiner, sections } | null(한글 아님)
-// 훈민정음 해례본 초성 오행: ㄱㅋㄲ 목 / ㄴㄷㄹㅌㄸ 화 / ㅇㅎ 토 / ㅅㅈㅊㅆㅉ 금 / ㅁㅂㅍㅃ 수
+// 초성 발음오행(현대 성명학에서 흔히 쓰는 『훈민정음운해』 계열 배당. 해례본은 ㅁㅂㅍ 토, ㅇㅎ 수로 반대): ㄱㅋㄲ 목 / ㄴㄷㄹㅌㄸ 화 / ㅇㅎ 토 / ㅅㅈㅊㅆㅉ 금 / ㅁㅂㅍㅃ 수
 import { hashStr, josa } from './util/text.js';
 import { nameSound, elemRel } from './nameSound.js';
 

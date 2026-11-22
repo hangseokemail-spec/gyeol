@@ -354,7 +354,10 @@ function buildTagline(card, ranked, active, seed) {
 function buildTags(card, ranked) {
   const tags = ranked.slice(0, 3).map((x) => TAG[x.id + x.dir]);
   tags.push(card.code || typeCode(card.axes, card.big5));
-  if (card.saju && card.saju.dayGanKo && card.saju.dayElement) tags.push(`${card.saju.dayGanKo}${card.saju.dayElement}일간`);
+  if (card.saju && card.saju.dayGanKo && card.saju.dayElement) {
+    const zk = card.saju.dayZhiKo;
+    tags.push(zk ? `${card.saju.dayGanKo}${zk}일주` : `${card.saju.dayGanKo}${card.saju.dayElement}일간`);
+  }
   return [...new Set(tags.filter(Boolean))].slice(0, 5);
 }
 

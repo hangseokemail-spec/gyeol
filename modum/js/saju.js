@@ -5,6 +5,7 @@
 //          (+ 궁합 모듈이 함께 쓰는 표: GAN, ZHI, ELEMENTS, ELEMENT_COLORS, ganInfo, zhiInfo, tenGodOf)
 import { fill } from './util/text.js';
 import { buildSnippets, buildSelfSections } from './copy/sajuText.js';
+import { koreanLunarToSolar } from './klunar.js';
 
 /* ───────────────────────── 기본 표 ───────────────────────── */
 
@@ -82,8 +83,8 @@ const regionOf = (id) => REGIONS.find((r) => r.id === id) || REGIONS[0];
 /* ───────────────────────── 시각 보정 ───────────────────────── */
 
 let seoulFmt = null;
-function seoulOffsetMin(utcMs) {
-  // 그 순간 한국 벽시계가 UTC보다 몇 분 앞서 있었는지 (서머타임·UTC+8:30 시기 자동 반영)
+/** 그 순간 한국 벽시계가 UTC보다 몇 초 앞서 있었는지 (서머타임·UTC+8:30 시기·1908년 이전 지방시 자동 반영) */
+function seoulOffsetSec(utcMs) {
   try {
     if (!seoulFmt) {
       seoulFmt = new Intl.DateTimeFormat('en-US', {
@@ -94,11 +95,13 @@ function seoulOffsetMin(utcMs) {
     const p = {};
     for (const x of seoulFmt.formatToParts(new Date(utcMs))) p[x.type] = x.value;
     const asUtc = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute, +p.second);
-    return Math.round((asUtc - utcMs) / 60000);
+    return Math.round((asUtc - Math.floor(utcMs / 1000) * 1000) / 1000);
   } catch (e) {
-    return 540; // 시간대 정보가 없는 환경: UTC+9로 간주
+    return 540 * 60; // 시간대 정보가 없는 환경: UTC+9로 간주
   }
 }
+// 예전 이름(분 단위)도 남겨 둔다
+const seoulOffsetMin = (utcMs) => Math.round(seoulOffsetSec(utcMs) / 60);
 
 const pad = (n) => String(n).padStart(2, '0');
 const fmtYmdHm = (y, m, d, h, mi) => `${y}-${pad(m)}-${pad(d)} ${pad(h)}:${pad(mi)}`;
@@ -107,30 +110,55 @@ const fmtOffset = (min) => `${min < 0 ? '-' : '+'}${pad(Math.floor(Math.abs(min)
 const koOffset = (min) => `그리니치보다 ${Math.floor(Math.abs(min) / 60)}시간${Math.abs(min) % 60 ? ` ${Math.abs(min) % 60}분` : ''} ${min < 0 ? '느린' : '빠른'}`;
 
 /**
- * 한국 벽시계 시각 → 그 지역의 지방평균태양시
- * 1) 벽시계 시각을 UTC로 바꾼다 (오프셋을 반복 근사: 오프셋이 시각에 따라 바뀌므로 2~3번 다시 맞춘다)
- * 2) 지방평균태양시 = UTC + 경도/15 시간
+ * 한국 벽시계 시각 → UTC 순간 + 그 지역의 지방평균태양시
+ * - 벽시계 시각이 될 수 있는 UTC 후보를 모두 찾는다(서머타임이 끝나는 날은 같은 시각이 두 번, 시작하는 날은 없는 시각이 있다).
+ *   두 번 있는 시각은 먼저 지나간 쪽(서머타임), 없는 시각은 바뀌기 전 시계로 본다.
+ * - 지방평균태양시 = UTC + 경도/15 시간 (균시차는 넣지 않는다)
  */
 function correctTime(y, m, d, h, mi, lon) {
   const wall = Date.UTC(y, m - 1, d, h, mi, 0);
-  let off = 540;
-  let utc = wall - off * 60000;
-  for (let i = 0; i < 4; i++) {
-    const o = seoulOffsetMin(utc);
-    const next = wall - o * 60000;
-    off = o;
-    if (next === utc) break;
-    utc = next;
+  const cands = new Set();
+  for (const guessMin of [540, 510, 570, 600, 480]) {
+    const o = seoulOffsetSec(wall - guessMin * 60000);
+    const utc = wall - o * 1000;
+    if (seoulOffsetSec(utc) === o) cands.add(utc);
   }
+  let list = [...cands].sort((a, b) => a - b);
+  let gap = false;
+  if (!list.length) {
+    // 없는 시각(시계가 건너뛴 구간): 바뀌기 전(더 작은) 오프셋으로 본다
+    gap = true;
+    const o = Math.min(seoulOffsetSec(wall - 600 * 60000), seoulOffsetSec(wall - 480 * 60000), seoulOffsetSec(wall - 540 * 60000));
+    list = [wall - o * 1000];
+  }
+  const utc = list[0];
+  const offSec = Math.round((wall - utc) / 1000);
+  const off = Math.round(offSec / 60);
   const lmt = new Date(Math.round((utc + (lon / 15) * 3600000) / 1000) * 1000);
   const shift = Math.round((lmt.getTime() - wall) / 60000);
   return {
+    utcMs: utc,
     utcOffset: fmtOffset(off), utcOffsetMin: off, dst: off === 600 || off === 570,
+    ambiguous: list.length > 1, gap,
     utc: new Date(utc).toISOString().slice(0, 16).replace('T', ' '),
     y: lmt.getUTCFullYear(), m: lmt.getUTCMonth() + 1, d: lmt.getUTCDate(),
     h: lmt.getUTCHours(), mi: lmt.getUTCMinutes(), s: lmt.getUTCSeconds(),
     shiftMin: shift,
   };
+}
+
+/** UTC 순간 → 베이징 시각(UTC+8) 벽시계. 사주 라이브러리의 절기 시각이 이 기준이라 년주·월주·대운은 이걸로 본다. */
+function beijingWall(utcMs) {
+  const t = new Date(utcMs + 8 * 3600000);
+  return { y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate(), h: t.getUTCHours(), mi: t.getUTCMinutes(), s: t.getUTCSeconds() };
+}
+/** 한국 벽시계 → UTC 순간(후보 중 먼저 지나간 쪽) */
+const koreaWallToUtc = (y, m, d, h, mi) => correctTime(y, m, d, h, mi, 0).utcMs;
+
+/** 지금 한국 날짜의 연도 (기기 시간대와 상관없이) */
+export function seoulYear(now = Date.now()) {
+  const t = new Date(now + seoulOffsetSec(now) * 1000);
+  return t.getUTCFullYear();
 }
 
 /* ───────────────────────── 입력 정리 ───────────────────────── */
@@ -144,31 +172,30 @@ function validSolar(y, m, d) {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
-/** 음력 → 양력 (윤달 포함). 없는 날짜면 가장 가까운 날짜로 맞추고 note에 남긴다. */
+/** 한국 음력 → 양력 (윤달 포함, 한국천문연구원 기준 표). 없는 날짜면 고쳐서 계산하고 note에 남긴다. */
 function lunarToSolar(y, m, d, leap, note) {
+  const r = koreanLunarToSolar(y, m, d, leap);
+  if (r) {
+    if (r.fixed.includes('noLeap')) note.push(`음력 ${y}년에는 윤${m}월이 없어서 평달 ${m}월로 계산했어요${r.leapMonth ? `(그해 윤달은 윤${r.leapMonth}월이에요)` : ''}.`);
+    if (r.fixed.includes('noDay30')) note.push(`음력 ${y}년 ${leap && !r.fixed.includes('noLeap') ? '윤' : ''}${m}월은 ${r.monthLen}일까지라서 ${r.monthLen}일로 계산했어요.`);
+    return { y: r.y, m: r.m, d: r.d };
+  }
+  // 표 범위(1900~2050년) 밖: 중국 음력으로 대신 계산
   const L = globalThis.Lunar;
   const tryOne = (mm, dd) => {
     try {
       const lu = L.fromYmd(y, mm, dd);
       const so = lu.getSolar();
       const back = so.getLunar();
-      if (back.getYear() === y && back.getMonth() === mm && back.getDay() === dd) {
-        return { y: so.getYear(), m: so.getMonth(), d: so.getDay() };
-      }
+      if (back.getYear() === y && back.getMonth() === mm && back.getDay() === dd) return { y: so.getYear(), m: so.getMonth(), d: so.getDay() };
     } catch (e) { /* 없는 날짜 */ }
     return null;
   };
-  let r = tryOne(leap ? -m : m, d);
-  if (!r && leap) {
-    r = tryOne(m, d);
-    if (r) note.push(`${y}년에는 윤${m}월이 없어서 평달 ${m}월로 계산했어요.`);
-  }
-  for (let dd = d - 1; !r && dd >= 28; dd--) {
-    r = tryOne(leap ? -m : m, dd) || tryOne(m, dd);
-    if (r) note.push(`음력 ${m}월에는 ${d}일이 없어서 ${dd}일로 계산했어요.`);
-  }
-  if (!r) throw new Error('음력 날짜를 양력으로 바꾸지 못했어요. 날짜를 다시 확인해 주세요.');
-  return r;
+  let out = tryOne(leap ? -m : m, d) || (leap ? tryOne(m, d) : null);
+  for (let dd = d - 1; !out && dd >= 28; dd--) out = tryOne(leap ? -m : m, dd) || tryOne(m, dd);
+  if (!out) throw new Error('음력 날짜를 양력으로 바꾸지 못했어요. 날짜를 다시 확인해 주세요.');
+  note.push('1900~2050년 밖의 음력이라 중국 역법으로 바꿨어요. 하루쯤 다를 수 있어서 양력으로 넣는 편이 정확해요.');
+  return out;
 }
 
 /* ───────────────────────── 계산 ───────────────────────── */
@@ -270,17 +297,21 @@ export function computeSaju(birth) {
   let sy = iy, sm = im, sd = id;
   if (calendar === 'lunar') {
     ({ y: sy, m: sm, d: sd } = lunarToSolar(iy, im, id, leap, note));
-    note.push(`음력 ${iy}년 ${leap ? '윤' : ''}${im}월 ${id}일을 양력 ${sy}-${pad(sm)}-${pad(sd)}로 바꿔 계산했어요. 음력은 한국과 중국 역법이 드물게 하루 다를 수 있어서, 결과가 어색하면 양력으로 다시 넣어 보세요.`);
+    note.push(`음력 ${iy}년 ${leap ? '윤' : ''}${im}월 ${id}일을 양력 ${sy}-${pad(sm)}-${pad(sd)}로 바꿔 계산했어요(한국천문연구원 음력 기준).`);
   } else if (!validSolar(sy, sm, sd)) {
     throw new Error('없는 날짜예요. 생년월일을 다시 확인해 주세요.');
   }
 
   // 2) 시각 보정
+  //  - 일주·시주: 태어난 지역의 지방평균태양시로 본다.
+  //  - 년주·월주·대운: 절기는 '순간'이라, 출생 순간(UTC)을 라이브러리 절기표 기준(베이징 시각)으로 바꿔 비교한다.
   let corrected;
   let cy = sy, cm = sm, cd = sd, ch = ih, cmi = imi, cs = 0;
+  let utcMs;
   if (hasTime) {
     const c = correctTime(sy, sm, sd, ih, imi, region.lon);
     ({ y: cy, m: cm, d: cd, h: ch, mi: cmi, s: cs } = c);
+    utcMs = c.utcMs;
     corrected = {
       applied: true,
       input: fmtYmdHm(sy, sm, sd, ih, imi),
@@ -293,28 +324,56 @@ export function computeSaju(birth) {
     note.push(`태어난 지역(${region.label}, 동경 ${region.lon}도)의 해 위치에 맞춰 시각을 ${Math.abs(c.shiftMin)}분 ${c.shiftMin <= 0 ? '앞당겼어요' : '늦췄어요'}. 사주는 시계보다 해의 높이로 시간을 보기 때문이에요.`);
     if (c.dst) note.push('태어난 때가 서머타임 기간이어서, 당겨져 있던 시계를 되돌려 계산했어요.');
     if (c.utcOffsetMin === 510 || c.utcOffsetMin === 570) note.push('태어난 때 한국 표준시는 지금보다 30분 느린 시계(그리니치보다 8시간 30분 빠른 시각)였어요. 그때 시계 기준으로 보정했어요.');
+    if (c.gap) note.push('넣은 시각은 서머타임이 시작되며 시계가 건너뛴 시각이에요. 시계가 바뀌기 전 시각으로 보고 계산했어요.');
+    if (c.ambiguous) note.push('넣은 시각은 서머타임이 끝나며 같은 시각이 두 번 지나간 때예요. 먼저 지나간 시각(서머타임 시계)으로 계산했어요.');
   } else {
-    corrected = { applied: false, input: `${sy}-${pad(sm)}-${pad(sd)} 시각 모름`, region: region.id, regionLabel: region.label, lon: region.lon, solarTime: `${sy}-${pad(sm)}-${pad(sd)} 12:00`, shiftMin: 0, text: '태어난 시각을 몰라서 정오 기준으로 연·월·일주만 봤어요(시주 제외, 시각 보정 없음).' };
-    note.push('시각을 몰라 정오 기준으로 계산했어요. 자정이나 절기 바뀌는 날 근처에 태어났다면 일주·월주가 달라질 수 있어요.');
+    utcMs = koreaWallToUtc(sy, sm, sd, 12, 0);
+    corrected = { applied: false, input: `${sy}-${pad(sm)}-${pad(sd)} 시각 모름`, region: region.id, regionLabel: region.label, lon: region.lon, solarTime: `${sy}-${pad(sm)}-${pad(sd)} 12:00`, shiftMin: 0, text: '태어난 시각을 몰라서 한국 시각 정오 기준으로 연·월·일주만 봤어요(시주 제외, 시각 보정 없음).' };
+    note.push('시각을 몰라 정오 기준으로 계산했어요. 자정이나 절기 바뀌는 날 근처에 태어났다면 일주·월주가 달라질 수 있고, 시주가 빠져서 신강·신약 판정도 달라질 수 있어요.');
   }
-  note.push('밤 11시~자정 사이 출생은 일주를 그날 그대로 두고, 시주만 다음 날의 자시로 보는 방식으로 계산했어요(사주 계산 도구의 기본 방식).');
+  if (region.id === 'unknown') note.push('태어난 곳을 \'해외·모름\'으로 골라 서울 경도와 한국 시각으로 계산했어요. 해외에서 태어났다면 태어난 시각을 한국 시각으로 바꿔 넣어야 시주·일주가 맞아요.');
 
   // 3) 팔자
-  const ec = S.fromYmdHms(cy, cm, cd, ch, cmi, cs).getLunar().getEightChar();
+  const ec = S.fromYmdHms(cy, cm, cd, ch, cmi, cs).getLunar().getEightChar(); // 일주·시주
+  const bj = beijingWall(utcMs);
+  const ecAbs = S.fromYmdHms(bj.y, bj.m, bj.d, bj.h, bj.mi, bj.s).getLunar().getEightChar(); // 년주·월주·대운
   const dayGan = ec.getDayGan();
   const pillars = {
-    year: makePillar(ec.getYearGan(), ec.getYearZhi(), dayGan, false),
-    month: makePillar(ec.getMonthGan(), ec.getMonthZhi(), dayGan, false),
+    year: makePillar(ecAbs.getYearGan(), ecAbs.getYearZhi(), dayGan, false),
+    month: makePillar(ecAbs.getMonthGan(), ecAbs.getMonthZhi(), dayGan, false),
     day: makePillar(dayGan, ec.getDayZhi(), dayGan, true),
     time: hasTime ? makePillar(ec.getTimeGan(), ec.getTimeZhi(), dayGan, false) : null,
   };
-  // 라이브러리 십성 표기(간체)도 함께 남겨 둔다 (검증용)
+  if (hasTime && ch === 23) note.push('태양시로 밤 11시~자정 사이(자시 앞쪽)에 태어나서, 일주는 그날로 두고 시주만 다음 날의 자시로 보는 방식(야자시)으로 계산했어요. 만세력에 따라 이 시간대를 다음 날 일주로 보기도 해요.');
+  // 라이브러리 십성 표기(간체)도 함께 남겨 둔다 (검증용: 일주·시주는 라이브러리, 년·월은 같은 일간 기준 표)
+  const godsOfZhi = (z) => ZHI[z].hide.map(([g]) => tenGodOf(dayGan, g));
   const libGods = {
-    year: [GOD_KO[ec.getYearShiShenGan()], ec.getYearShiShenZhi().map((x) => GOD_KO[x])],
-    month: [GOD_KO[ec.getMonthShiShenGan()], ec.getMonthShiShenZhi().map((x) => GOD_KO[x])],
+    year: [tenGodOf(dayGan, pillars.year.gan), godsOfZhi(pillars.year.zhi)],
+    month: [tenGodOf(dayGan, pillars.month.gan), godsOfZhi(pillars.month.zhi)],
     day: [GOD_KO[ec.getDayShiShenGan()], ec.getDayShiShenZhi().map((x) => GOD_KO[x])],
     time: hasTime ? [GOD_KO[ec.getTimeShiShenGan()], ec.getTimeShiShenZhi().map((x) => GOD_KO[x])] : null,
   };
+
+  // 3-1) 다른 만세력과 달라 보일 수 있는 점 (화면 안내용)
+  const edge = {};
+  try {
+    // 시각 보정 없이 달력 날짜 그대로 본 일주
+    const civil = S.fromYmdHms(sy, sm, sd, 12, 0, 0).getLunar().getEightChar();
+    const civilDay = civil.getDayGan() + civil.getDayZhi();
+    if (civilDay !== dayGan + ec.getDayZhi()) edge.dayAlt = civilDay;
+    // 절입 시각 가까이(앞뒤 1시간)
+    const lu = ecAbs.getLunar ? ecAbs.getLunar() : S.fromYmdHms(bj.y, bj.m, bj.d, bj.h, bj.mi, bj.s).getLunar();
+    const near = [lu.getPrevJie(), lu.getNextJie()].filter(Boolean).map((j) => {
+      const so = j.getSolar();
+      return Date.UTC(so.getYear(), so.getMonth() - 1, so.getDay(), so.getHour(), so.getMinute(), so.getSecond()) - 8 * 3600000;
+    });
+    const span = hasTime ? 60 * 60000 : 13 * 3600000;
+    if (near.some((t) => Math.abs(t - utcMs) <= span)) edge.jieNear = true;
+    // 1월 1일~입춘 전 출생: 달력 해와 사주 해가 다름
+    const calZhi = '申酉戌亥子丑寅卯辰巳午未'[sy % 12];
+    if (calZhi !== pillars.year.zhi) edge.zodiacIpchun = ZHI[calZhi].animal;
+  } catch (e) { /* 안내용이라 실패해도 계산에는 영향 없음 */ }
+  if (region.id === 'unknown') edge.abroad = true;
 
   // 4) 오행·십성 가중 합
   const elemW = Object.fromEntries(ELEMENTS.map((e) => [e, 0]));
@@ -345,6 +404,10 @@ export function computeSaju(birth) {
   const monthSupports = monthGroup === '비겁' || monthGroup === '인성';
   const strengthScore = Math.round(support + (monthSupports ? 10 : 0));
   const strength = strengthScore >= STRONG_AT ? '신강' : strengthScore <= WEAK_AT ? '신약' : '중화';
+  // 태어난 달(월지 본기)의 오행과 일간의 관계 — 진·미·술·축월은 토. 공개값에는 달 자체 대신 이 관계만 남긴다.
+  const monthEl = GAN[monthMain].element;
+  const seasonRel = ['same', 'drains', 'wealth', 'presses', 'helps'][(ELEMENTS.indexOf(monthEl) - ELEMENTS.indexOf(GAN[dayGan].element) + 5) % 5];
+  const earthMonth = monthEl === '토';
 
   // 6) 넘치는/모자란 오행
   const excess = ELEMENTS.filter((e) => elements[e] >= 30).sort((a, b) => elements[b] - elements[a]).slice(0, 2);
@@ -354,7 +417,7 @@ export function computeSaju(birth) {
   let daewoonList = [];
   let daewoon = null;
   if (gender) {
-    const yun = ec.getYun(gender === 'M' ? 1 : 0);
+    const yun = ecAbs.getYun(gender === 'M' ? 1 : 0);
     daewoonList = yun.getDaYun()
       .filter((d) => d.getGanZhi())
       .map((d) => {
@@ -367,7 +430,7 @@ export function computeSaju(birth) {
           god: tenGodOf(dayGan, gan),
         };
       });
-    const yearNow = new Date().getFullYear();
+    const yearNow = seoulYear();
     const cur = daewoonList.find((d) => d.from <= yearNow && yearNow <= d.to);
     if (cur) {
       const { ko, gan, zhi, element, ganElement, zhiElement, from, to } = cur;
@@ -396,18 +459,20 @@ export function computeSaju(birth) {
     yearZhi: pillars.year.zhi, yearZhiKo: yz.ko, zodiac: yz.animal,
     monthZhi: pillars.month.zhi,
     season: SEASON_BY_ZHI[pillars.month.zhi],
+    seasonRel, earthMonth,
     elementsRaw: elemW, tenGodsRaw: godW,
     elements, tenGods, tenGodsDetail,
     strength, strengthDetail: { support: Math.round(support), monthSupports, monthGroup, score: strengthScore, strongAt: STRONG_AT, weakAt: WEAK_AT },
     excess, lack,
     daewoon, daewoonList,
+    edge,
     traits, traitsRaw,
     note,
   };
 }
 
 const PUBLIC_KEYS = ['hasTime', 'dayGan', 'dayGanKo', 'dayElement', 'dayYin', 'dayZhi', 'dayZhiKo', 'dayZhiElement',
-  'yearZhi', 'yearZhiKo', 'zodiac', 'season', 'elements', 'tenGods', 'tenGodsDetail', 'strength', 'excess', 'lack', 'daewoon', 'traits'];
+  'yearZhi', 'yearZhiKo', 'zodiac', 'season', 'seasonRel', 'elements', 'tenGods', 'tenGodsDetail', 'strength', 'excess', 'lack', 'daewoon', 'traits'];
 
 /** 원자료 → 공개값(card.saju). 생년월일·시각·네 기둥 전체는 넣지 않는다. */
 export function toPublicSaju(full) {
@@ -418,7 +483,32 @@ export function toPublicSaju(full) {
     out[k] = v && typeof v === 'object' ? JSON.parse(JSON.stringify(v)) : v;
   }
   if (out.daewoon === undefined) out.daewoon = null;
+  if (out.seasonRel === undefined) delete out.seasonRel;
   return out;
+}
+
+/** 본인 원자료 화면용: 다른 만세력과 달라 보일 수 있는 점 (공개값에는 넣지 않는다 — 출생 시각을 짐작할 수 있어서) */
+export function edgeNotes(full) {
+  const e = (full && full.edge) || {};
+  const out = [];
+  const gz = (x) => `${(GAN[x[0]] || {}).ko || ''}${(ZHI[x[1]] || {}).ko || ''}(${x})`;
+  const day = full && full.pillars && full.pillars.day ? full.pillars.day.gan + full.pillars.day.zhi : '';
+  if (e.dayAlt && day) out.push(`자정 무렵에 태어나서 만세력마다 일주가 다르게 나올 수 있어요. 결은 태어난 곳의 해 위치로 시각을 맞춰 ${gz(day)}일로 봤고, 달력 날짜 그대로 보는 만세력에서는 ${gz(e.dayAlt)}일로 나와요.`);
+  if (e.jieNear) out.push('절기가 바뀌는 시각 가까이에 태어나서, 만세력마다 태어난 달(월주)이 다르게 나올 수 있어요. 결은 절기가 바뀐 정확한 순간과 태어난 순간을 비교했어요.');
+  if (e.zodiacIpchun && full.zodiac) out.push(`사주에서는 입춘(2월 4일 무렵)부터 새해로 봐서, 띠가 달력 해로 아는 ${e.zodiacIpchun}띠가 아니라 ${full.zodiac}띠로 나와요.`);
+  if (e.abroad) out.push('태어난 곳을 \'해외·모름\'으로 골라 한국 시각으로 계산했어요. 해외에서 태어났다면 시각을 한국 시각으로 바꿔 넣어야 일주·시주가 맞아요.');
+  return out;
+}
+
+/** 보는 해(한국 기준)의 대운으로 바꾼 사본. 목록이 없는 예전 카드는 그대로. */
+export function withCurrentDaewoon(saju, year = seoulYear()) {
+  if (!saju || !Array.isArray(saju.daewoons)) return saju;
+  const hit = saju.daewoons.find(([, from, to]) => from <= year && year <= to);
+  if (!hit) return { ...saju, daewoon: null };
+  const [gz, from, to] = hit;
+  const gan = gz[0], zhi = gz[1];
+  if (saju.daewoon && saju.daewoon.gan === gan && saju.daewoon.zhi === zhi) return saju;
+  return { ...saju, daewoon: { ko: GAN[gan].ko + ZHI[zhi].ko, gan, zhi, element: GAN[gan].element, ganElement: GAN[gan].element, zhiElement: ZHI[zhi].element, from, to } };
 }
 
 /* ───────────────────────── 문구 ───────────────────────── */
@@ -426,14 +516,14 @@ export function toPublicSaju(full) {
 /** 개인 통합 보고서에 녹일 문장들 ({N} 토큰 그대로) */
 export function sajuSnippets(saju) {
   if (!saju) return null;
-  return buildSnippets(saju);
+  return buildSnippets(withCurrentDaewoon(saju));
 }
 
 /** 렌즈별 탭 '사주' 섹션들 — 이름을 채워서 반환 */
 export function sajuSelfSections(saju, name) {
   if (!saju) return [];
   const N = String(name || '').trim() || '나';
-  const sections = buildSelfSections(saju);
+  const sections = buildSelfSections(withCurrentDaewoon(saju));
   const f = (t) => fill(t, { N });
   for (const s of sections) {
     s.title = f(s.title);
@@ -466,7 +556,7 @@ export function sajuPillarsBlock(full) {
     const p = full.pillars[k];
     if (!p) continue;
     pillars.push({
-      label, gan: p.gan, zhi: p.zhi, ganKo: p.ganKo, zhiKo: p.zhiKo,
+      label: `${label} ${p.ganKo}${p.zhiKo}`, gan: p.gan, zhi: p.zhi, ganKo: p.ganKo, zhiKo: p.zhiKo,
       ganElement: p.ganElement, zhiElement: p.zhiElement,
       ganGod: p.ganGod, zhiGod: p.zhiGods[0],
     });
