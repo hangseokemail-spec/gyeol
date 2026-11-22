@@ -22,6 +22,7 @@ const PROG_KEY = 'gyeol.progress';
 const MODE_KEY = 'gyeol.pairMode';
 const PRIVATE_NOTE = '나만 보는 결과예요. 내 화면에서 바로 계산하고 어디에도 저장하지 않아요. 상대에게 알림도 가지 않아요.';
 const PREFILL_KEY = 'gyeol.loginPrefill';
+const MADE_KEY = 'gyeol.madeRooms'; // 이 기기에서 만든 모임 [{id, name, at}] (아직 참여 전이어도 내 정보에서 찾게)
 /** 사람 이름 + 님 */
 const nim = (n) => `${String(n || '').trim()} 님`;
 const pad2 = (n) => String(n).padStart(2, '0');
@@ -380,6 +381,8 @@ async function viewNewRoom() {
     err.textContent = '';
     try {
       const room = await store.createRoom(name);
+      const made = (Array.isArray(lsGet(MADE_KEY)) ? lsGet(MADE_KEY) : []).filter((r) => r && r.id !== room.id);
+      lsSet(MADE_KEY, [{ id: room.id, name: room.name, at: new Date().toISOString() }, ...made].slice(0, 50));
       const url = linkTo(`/r/${room.id}`);
       form.hidden = true;
       put(out, 
@@ -616,6 +619,7 @@ async function viewRoom(ctx, roomId) {
       cards.length ? h('section', { class: 'room-members' }, h('h2', { class: 'sec-title', text: '모인 결' }), grid) : null,
       spread,
       h('div', { class: 'room-foot' },
+        m ? h('a', { class: 'btn-text small', href: '#/me', text: '내가 참여한 모임 모두 보기' }) : null,
         meIn ? null : h('button', { type: 'button', class: 'btn-text small', text: '초대 링크 복사', onclick: () => shareLink(url, { title: `${room.name} | 결` }) }),
         leaveBtn)));
 }
@@ -1480,10 +1484,77 @@ async function viewMe(ctx) {
       btn('그만두기', () => { confirmBox.hidden = true; delBtn.hidden = false; }, 'btn-line')));
   const delBtn = btn('내 결 삭제하기', () => { confirmBox.hidden = false; delBtn.hidden = true; }, 'btn-line btn-danger-line');
 
+  // 내 결 + 내가 참여한 모임 (모임마다 바로 들어가 볼 수 있게)
+  const meBox = h('section', { class: 'me-mine' },
+    h('div', { class: 'me-mine-head' }, h('span', { class: 'pchip-art', 'aria-hidden': 'true' }), h('div', null, h('p', { class: 'me-mine-name', text: nim(m.name || '') }), h('p', { class: 'muted small me-mine-gname', text: '결을 펼치는 중' }))),
+    h('div', { class: 'btn-row me-mine-btns' },
+      linkBtn('내 결 보기', `#/p/${m.id}`, 'btn-sm'),
+      linkBtn('사용 설명서', `#/p/${m.id}?view=manual`, 'btn-line btn-sm'),
+      linkBtn('내 원자료', '#/me/raw', 'btn-line btn-sm')));
+  const roomsList = h('ul', { class: 'me-rooms-list' });
+  const roomsNote = h('p', { class: 'muted small', text: '모임을 불러오는 중이에요.' });
+  const roomsBox = h('section', { class: 'me-rooms' },
+    h('div', { class: 'me-rooms-title' }, h('h2', { class: 'mini-title', text: '내가 참여한 모임' }), linkBtn('새 모임 만들기', '#/new-room', 'btn-line btn-sm')),
+    roomsNote, roomsList);
+
+  const roomItem = (r, joined) => {
+    const meta = h('span', { class: 'me-room-meta', text: joined ? '' : '아직 내 결을 올리지 않았어요' });
+    const line = h('p', { class: 'me-room-line' });
+    const faces = h('span', { class: 'me-room-faces', 'aria-hidden': 'true' });
+    const li = h('li', null, h('a', { class: 'me-room', href: `#/r/${r.id}` },
+      h('span', { class: 'me-room-top' }, h('strong', { class: 'me-room-name', text: r.name || '이름 없는 모임' }), faces),
+      meta, line,
+      h('span', { class: 'me-room-go', text: joined ? '모임 결 보기 ›' : '들어가서 내 결 올리기 ›' })));
+    return { li, fill: (room) => {
+      if (!room) { meta.textContent = '지워졌거나 열 수 없는 모임이에요'; li.classList.add('is-gone'); return; }
+      const mem = room.members || [];
+      meta.textContent = joined ? `${mem.length}명 · 나도 있어요` : (mem.length ? `${mem.length}명 · 아직 내 결을 올리지 않았어요` : '아직 아무도 결을 올리지 않았어요');
+      put(faces, mem.slice(0, 5).map((x) => h('span', { class: 'pchip-art', style: accentStyle(x.card), svg: thumbFor(x.card) })), mem.length > 5 ? h('span', { class: 'me-room-more', text: `+${mem.length - 5}` }) : null);
+      if (mem.length >= 2) {
+        try { const G = groupReport(mem.map((x) => ({ id: x.id, nickname: x.nickname, card: x.card }))); if (G && G.headline) line.textContent = G.headline; } catch { /* 무시 */ }
+      } else line.textContent = mem.length ? '아직 혼자예요. 링크를 보내 사람들을 모아 보세요.' : '링크를 보내 사람들을 모아 보세요.';
+    } };
+  };
+
+  (async () => {
+    try {
+      const mine = await store.getProfile(m.id);
+      if (!ctx.alive()) return;
+      if (mine && mine.card) {
+        const art = meBox.querySelector('.pchip-art');
+        Object.assign(art.style, accentStyle(mine.card));
+        art.innerHTML = thumbFor(mine.card);
+        meBox.querySelector('.me-mine-gname').textContent = nameOf(mine.card).full;
+      }
+    } catch { /* 무시 */ }
+    let rooms = [];
+    try { rooms = await store.myRooms(); } catch { rooms = []; }
+    if (!ctx.alive()) return;
+    const madeAll = Array.isArray(lsGet(MADE_KEY)) ? lsGet(MADE_KEY) : [];
+    const made = madeAll.filter((r) => r && r.id && !rooms.some((x) => x.id === r.id));
+    if (!rooms.length && !made.length) {
+      roomsNote.textContent = '아직 참여한 모임이 없어요. 모임을 만들거나 받은 모임 링크로 들어가 보세요.';
+      return;
+    }
+    roomsNote.textContent = rooms.length > 1 ? `${rooms.length}곳에 참여하고 있어요. 모임을 누르면 그 모임의 결 지도와 총평이 열려요.` : '모임을 누르면 그 모임의 결 지도와 총평이 열려요.';
+    const items = [...rooms.map((r) => ({ r, joined: true })), ...made.map((r) => ({ r, joined: false }))].map(({ r, joined }) => ({ r, ...roomItem(r, joined) }));
+    put(roomsList, items.map((x) => x.li));
+    // 모임마다 사람 수·얼굴·한 줄 총평 채우기 (한 번에 네 곳씩)
+    for (let i = 0; i < items.length; i += 4) {
+      await Promise.all(items.slice(i, i + 4).map(async (x) => {
+        let room = null;
+        try { room = await store.getRoom(x.r.id); } catch { room = null; }
+        if (ctx.alive()) x.fill(room);
+      }));
+      if (!ctx.alive()) return;
+    }
+  })();
+
   page('page-key wrap',
     h('h1', { class: 'page-title', text: '내 정보' }),
     h('p', { class: 'muted', text: `지금 이 기기는 ${josa(nim(m.name || ''), '의')} 결을 들고 있어요.` }),
-    h('div', { class: 'btn-col' }, linkBtn('내 결 보기', `#/p/${m.id}`), linkBtn('내 원자료', '#/me/raw', 'btn-line')),
+    meBox,
+    roomsBox,
     h('section', { class: 'key-card' },
       h('h2', { class: 'mini-title', text: '다른 기기에서 불러오기' }),
       h('p', { class: 'small', text: '다른 기기나 카톡 안 브라우저에서 이름·생년월일·비밀번호를 넣으면 내 결이 그대로 열려요. 복잡한 링크를 챙길 필요가 없어요.' })),

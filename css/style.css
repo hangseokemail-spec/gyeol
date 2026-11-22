@@ -609,3 +609,29 @@ select.field {
 
 /* ── v3: 모임 안 축 설명 ── */
 .spread-hint { margin: 2px 0 6px; font-size: 13px; color: var(--ink-3); }
+
+/* ── v3.1: 내 정보 — 내 결 + 내가 참여한 모임 ── */
+.me-mine { margin: 18px 0 8px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--paper-2); }
+.me-mine-head { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.me-mine-head .pchip-art { width: 52px; height: 52px; background: var(--paper-3); }
+.me-mine-name { margin: 0; font-weight: 700; font-size: 17px; }
+.me-mine-gname { margin: 2px 0 0; }
+.me-mine-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.me-rooms { margin: 26px 0 10px; }
+.me-rooms-title { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.me-rooms-title .mini-title { margin: 0; }
+.me-rooms-list { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 10px; }
+@media (min-width: 720px) { .me-rooms-list { grid-template-columns: repeat(2, 1fr); } }
+.me-room { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--line-strong); border-radius: 14px; text-decoration: none; color: inherit; background: var(--paper); }
+.me-room:hover { background: var(--paper-2); }
+.me-room-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.me-room-name { font-size: 17px; }
+.me-room-faces { display: flex; align-items: center; flex: none; }
+.me-room-faces .pchip-art { width: 28px; height: 28px; }
+.me-room-faces .pchip-art + .pchip-art { margin-left: -9px; }
+.me-room-more { margin-left: 6px; font-size: 12px; color: var(--ink-3); }
+.me-room-meta { font-size: 13px; color: var(--ink-3); }
+.me-room-line { margin: 2px 0 0; font-size: 14px; color: var(--ink-2); line-height: 1.55; }
+.me-room-line:empty { display: none; }
+.me-room-go { margin-top: 4px; font-size: 14px; font-weight: 600; }
+.me-room.is-gone, li.is-gone .me-room { opacity: .55; }
