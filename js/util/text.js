@@ -8,7 +8,8 @@ const DIGIT_FINAL = { '0': true, '1': true, '2': false, '3': true, '4': false, '
 const DIGIT_RIEUL = { '1': true, '7': true, '8': true };
 
 function lastInfo(word) {
-  const s = String(word ?? '').trim();
+  // 끝에 붙은 괄호 설명은 읽지 않는다: '사람(3)' → '사람'
+  const s = String(word ?? '').trim().replace(/\s*\([^()]*\)$/, '') || String(word ?? '').trim();
   if (!s) return { final: false, rieul: false };
   const ch = s[s.length - 1];
   const code = ch.charCodeAt(0);

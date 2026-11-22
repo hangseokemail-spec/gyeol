@@ -8,12 +8,13 @@ import { RULES } from './copy/selfRules.js';
 import { VARIANTS } from './copy/selfVariants.js';
 import {
   ADJ, ADJ_BALANCED, NOUN_BY_GAN, NOUN_BY_ELEMENT, NOUN_BY_DIM, NOUN_BALANCED,
-  TAGLINE, TAGLINE_BALANCED, TAG, INTRO_FRAG, METER_NOTE, MOOD_FORECAST,
+  TAGLINE, TAGLINE_BALANCED, TAG, INTRO_FRAG, MOOD_FORECAST,
   PLAN_KV, MANUAL_KV, MIRROR_TEXT,
 } from './copy/selfWords.js';
 import { TYPE16, AXES16 } from './copy/type16.js';
 import { BIG5, RELATION } from './copy/lensText.js';
 import { nameReading } from './nameReading.js';
+import { LEARN, BODY, BODY_ELEM, TRY } from './copy/selfMore.js';
 
 /* ───────────────────────── 공용 계산 ───────────────────────── */
 
@@ -330,71 +331,59 @@ function buildIntro(card, ranked, snip) {
 
 /* ───────────────────────── 통합 섹션 ───────────────────────── */
 
-function secMap(card, ranked) {
-  const marks = sajuMarks(card.saju);
-  const clear = ranked.filter((x) => x.dir !== '0');
-  let lead;
-  if (clear.length === 0) lead = '여섯 갈래 결이 모두 가운데 근처에 모여 있어요. 어느 쪽으로든 갈 수 있는 결이에요.';
-  else if (clear.length === 1) {
-    lead = `{N의} 결에서 가장 또렷한 건 ${DIM_BY_ID[clear[0].id].label}의 '${sideName(clear[0].id, clear[0].dir)}' 쪽이에요. 나머지는 가운데 근처에 모여 있어요.`;
-  } else {
-    lead = `{N의} 결에서 가장 또렷한 건 ${DIM_BY_ID[clear[0].id].label}의 '${sideName(clear[0].id, clear[0].dir)}' 쪽이고, 그다음은 ${DIM_BY_ID[clear[1].id].label}의 '${sideName(clear[1].id, clear[1].dir)}' 쪽이에요.`;
-  }
-  const items = DIMS.map((d) => {
-    const v = Math.round(num(card.dims[d.id]));
-    const it = { label: d.label, left: d.left, right: d.right, value: v, note: METER_NOTE[d.id][band5(v)] };
-    if (marks) it.marks = [{ name: '사주', value: marks[d.id], kind: 'saju' }];
-    return it;
-  });
-  return {
-    id: 'map', title: '결 지도', emoji: '🗺️',
-    subtitle: marks ? '진한 점은 응답으로 본 위치, 작은 표식은 사주가 본 위치예요.' : '응답으로 본 여섯 갈래 결이에요.',
-    blocks: [
-      { type: 'lead', text: lead },
-      { type: 'meter', items },
-      marks
-        ? { type: 'callout', tone: 'info', text: '사주 표식은 비교해 보라고 얹어 둔 거예요. 막대의 점수는 응답만으로 계산했어요.' }
-        : { type: 'callout', tone: 'info', text: '생년월일을 넣으면 막대 위에 사주가 본 위치도 함께 보여요.' },
-    ],
-  };
+// 목록 길이: 좋은 점은 넉넉히, 약점·팁은 조금 덜
+const MORE = { min: 4, max: 5, extraAt: 12 };
+const SOME = { min: 3, max: 4, extraAt: 14 };
+
+/** 이번 주 작은 실험: 가장 두드러진 갈래(없으면 가운데형) 하나 */
+function tryBlock(section, ranked, prefer) {
+  const T = TRY[section];
+  if (!T) return [];
+  const pref = prefer && ranked.find((x) => x.id === prefer && x.dir !== '0');
+  const top = pref || ranked.find((x) => x.dir !== '0');
+  const text = (top && T[top.id + top.dir]) || T.mid;
+  return text ? [head('이번 주 작은 실험'), P(text)] : [];
 }
 
-function secWork(card, active, seed, snip) {
+function secWork(card, active, seed, snip, ranked) {
   const blocks = [
     { type: 'lead', text: leadOf(active, 'work') },
-    head('잘하는 것'), list('good', collect(active, 'work.good', seed, card)),
-    head('웃으며 인정하는 약점'), list('warn', collect(active, 'work.warn', seed, card, { max: 3 })),
-    head('이것만 조심하면 돼요'), list('tip', collect(active, 'work.tip', seed, card, { max: 3 })),
+    head('잘하는 것'), list('good', collect(active, 'work.good', seed, card, MORE)),
+    head('웃으며 인정하는 약점'), list('warn', collect(active, 'work.warn', seed, card, SOME)),
+    head('이것만 조심하면 돼요'), list('tip', collect(active, 'work.tip', seed, card, SOME)),
+    ...tryBlock('work', ranked),
   ];
   const sl = snip && sajuLine(snip.work);
   if (sl) blocks.push(sl);
   return { id: 'work', title: '일할 때', emoji: '💼', blocks };
 }
 
-function secPeople(card, active, seed, snip) {
+function secPeople(card, active, seed, snip, ranked) {
   const blocks = [
     { type: 'lead', text: leadOf(active, 'people') },
-    head('{N의} 매력'), list('good', collect(active, 'people.good', seed, card)),
-    head('오해받기 쉬운 점'), list('warn', collect(active, 'people.misread', seed, card, { max: 3 })),
-    head('관계 팁'), list('tip', collect(active, 'people.tip', seed, card, { max: 3 })),
+    head('{N의} 매력'), list('good', collect(active, 'people.good', seed, card, MORE)),
+    head('오해받기 쉬운 점'), list('warn', collect(active, 'people.misread', seed, card, SOME)),
+    head('관계 팁'), list('tip', collect(active, 'people.tip', seed, card, SOME)),
+    ...tryBlock('people', ranked),
   ];
   const sl = snip && sajuLine(snip.relation);
   if (sl) blocks.push(sl);
   return { id: 'people', title: '사람들 사이에서', emoji: '🫂', blocks };
 }
 
-function secMood(card, active, seed, snip) {
+function secMood(card, active, seed, snip, ranked) {
   const blocks = [
     { type: 'lead', text: MOOD_FORECAST[band5(card.dims.emotion)] },
-    head('이럴 때 흐려져요'), list('warn', collect(active, 'mood.stress', seed, card)),
-    head('이렇게 개어요'), list('tip', collect(active, 'mood.recover', seed, card)),
+    head('이럴 때 흐려져요'), list('warn', collect(active, 'mood.stress', seed, card, MORE)),
+    head('이렇게 개어요'), list('tip', collect(active, 'mood.recover', seed, card, MORE)),
+    ...tryBlock('mood', ranked, 'emotion'),
   ];
   const sl = snip && sajuLine(snip.stress);
   if (sl) blocks.push(sl);
   return { id: 'mood', title: '마음 날씨', emoji: '🌦️', blocks };
 }
 
-function secFuture(card, active, seed, snip) {
+function secFuture(card, active, seed, snip, ranked) {
   const d = card.dims;
   const kv = [
     { k: PLAN_KV.unit.k, v: PLAN_KV.unit.v[band3(d.order)] },
@@ -404,12 +393,72 @@ function secFuture(card, active, seed, snip) {
   ];
   const blocks = [
     { type: 'lead', text: leadOf(active, 'future') },
-    head('계획 세울 때 유의할 점'), list('warn', collect(active, 'future.care', seed, card)),
+    head('계획 세울 때 유의할 점'), list('warn', collect(active, 'future.care', seed, card, MORE)),
     head('{N}에게 맞는 계획 처방'), { type: 'kv', items: kv },
+    ...tryBlock('future', ranked),
   ];
   const sl = snip && sajuLine(snip.future);
   if (sl) blocks.push(sl);
   return { id: 'future', title: '앞날 계획 세울 때', emoji: '🧭', blocks };
+}
+
+/** 갈래별 표(LEARN·BODY)에서 두드러진 갈래 순으로 문장을 모은다 */
+function fromTable(T, ranked, seed, salt) {
+  const clear = ranked.filter((x) => x.dir !== '0').slice(0, 3).map((x) => x.id + x.dir).filter((k) => T[k]);
+  const keys = clear.length >= 2 ? clear : [...clear, 'mid'];
+  const rot = (arr, k) => {
+    const a = [].concat(arr || []);
+    if (a.length < 2) return a;
+    const i = mixSeed(seed, salt + k) % a.length;
+    return [...a.slice(i), ...a.slice(0, i)];
+  };
+  const good = [], warn = [], tip = [];
+  keys.forEach((k, i) => {
+    const e = T[k];
+    good.push(...rot(e.good, `${k}g`).slice(0, i === 0 ? 2 : 1));
+    warn.push(...rot(e.warn, `${k}w`).slice(0, i === 0 ? 2 : 1));
+    if (e.tip) tip.push(e.tip);
+  });
+  const toItem = (str) => { const it = parseItem(str); return it.title ? { title: it.title, text: it.text } : { text: it.text }; };
+  const uniq = (xs) => [...new Map(xs.map((x) => [x, x])).values()];
+  return {
+    lead: T[keys[0]].lead,
+    good: uniq(good).slice(0, 4).map(toItem),
+    warn: uniq(warn).slice(0, 3).map(toItem),
+    tip: uniq(tip).slice(0, 3).map(toItem),
+  };
+}
+
+function secLearn(card, ranked, seed) {
+  const L = fromTable(LEARN, ranked, seed, 'learn');
+  return {
+    id: 'learn', title: '배우고 익힐 때', emoji: '📚',
+    blocks: [
+      { type: 'lead', text: L.lead },
+      head('이렇게 배울 때 잘 들어와요'), list('good', L.good),
+      head('공부가 막히는 지점'), list('warn', L.warn),
+      head('{N}에게 맞는 공부법'), list('tip', L.tip),
+    ],
+  };
+}
+
+function secBody(card, ranked, seed) {
+  const B = fromTable(BODY, ranked, seed, 'body');
+  const blocks = [
+    { type: 'lead', text: B.lead },
+    head('몸이 편한 생활 방식'), list('good', B.good),
+    head('이럴 때 몸이 먼저 지쳐요'), list('warn', B.warn),
+    head('생활 리듬 처방'), list('tip', B.tip),
+  ];
+  const s = card.saju;
+  if (s) {
+    const lack = (s.lack || []).find((e) => BODY_ELEM.lack[e]);
+    const excess = (s.excess || []).find((e) => BODY_ELEM.excess[e]);
+    const lines = [lack && BODY_ELEM.lack[lack], excess && BODY_ELEM.excess[excess]].filter(Boolean);
+    if (lines.length) blocks.push(P(`**사주로 보면** ${lines.join(' ')}`));
+  }
+  blocks.push({ type: 'callout', tone: 'info', text: '생활 습관을 재미로 읽어 본 이야기예요. 몸이 불편하면 꼭 전문가와 상의해 주세요.' });
+  return { id: 'body', title: '몸과 생활 리듬', emoji: '🌿', blocks };
 }
 
 const MIRROR_NAME = { test: '성격검사', type: '16유형', saju: '사주' };
@@ -738,11 +787,12 @@ export function selfReport(card) {
   };
 
   const sections = tidy([
-    secMap(card, ranked),
-    secWork(card, active, seed, snip),
-    secPeople(card, active, seed, snip),
-    secMood(card, active, seed, snip),
-    secFuture(card, active, seed, snip),
+    secWork(card, active, seed, snip, ranked),
+    secLearn(card, ranked, seed),
+    secPeople(card, active, seed, snip, ranked),
+    secMood(card, active, seed, snip, ranked),
+    secBody(card, ranked, seed),
+    secFuture(card, active, seed, snip, ranked),
     secSynthesis(card),
     secManual(card, active, seed, name),
   ]);

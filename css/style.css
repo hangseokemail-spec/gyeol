@@ -589,3 +589,23 @@ select.field {
 .b-p { font-size: 16px; line-height: 1.8; margin: 0 0 0.85em; }
 .sheet .b-p, .sheet .b-list li { font-size: 15.5px; }
 .b-list li .li-title { display: block; margin-bottom: 1px; }
+
+/* ── v3: 예전 결 옮기기 안내 ── */
+.legacy-box { margin: 0 0 18px; padding: 16px 18px; border: 1px solid var(--line-strong); border-radius: 16px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.legacy-box .legacy-title { margin: 0 0 4px; font-weight: 700; }
+.legacy-box .small { margin: 0 0 12px; color: var(--ink-2); }
+.page-move .step { padding-top: 8px; }
+
+/* ── v3: 사용 설명서만 공유 ── */
+.manual-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 14px; padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 14px; }
+.manual-bar p { margin: 0; flex: 1; }
+.manual-bar .btn { flex: none; white-space: nowrap; }
+.page-manual-only .body { padding-top: 24px; }
+.manual-head { display: flex; align-items: center; gap: 14px; margin-bottom: 8px; }
+.manual-head .pchip-art { width: 56px; height: 56px; border-radius: 14px; overflow: hidden; flex: none; display: block; }
+.manual-head .pchip-art svg { width: 100%; height: 100%; display: block; }
+.manual-head .hero-who { margin: 0; }
+.manual-gname { margin: 2px 0 0; font-size: 20px; font-weight: 700; }
+
+/* ── v3: 모임 안 축 설명 ── */
+.spread-hint { margin: 2px 0 6px; font-size: 13px; color: var(--ink-3); }

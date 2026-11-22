@@ -34,6 +34,9 @@ export class StoreError extends Error {
 const MSG = {
   exists: '이미 이 이름과 생년월일로 만든 결이 있어요. 불러오기를 해 주세요.',
   exists_other: '이 이름과 생년월일로 만든 다른 결이 이미 있어요.',
+  exists_moved: '이 이름과 생년월일로 만든 새 결이 이미 있어요. 불러오기로 들어가 주세요. 예전 결은 그대로 둘게요.',
+  legacy_gone: '예전 결을 열지 못했어요. 이미 옮겼거나 지운 결일 수 있어요.',
+  legacy_empty: '예전 결에 응답이나 생년월일이 남아 있지 않아요. 새로 검사해 주세요.',
   bad_login: '이름·생년월일·비밀번호가 맞지 않아요.',
   bad_password: '비밀번호가 맞지 않아요.',
   too_many: '잠깐 시도가 너무 많았어요. 몇 분 뒤 다시 해 주세요.',
@@ -767,6 +770,105 @@ const fb = {
 const backend = mode === 'remote' ? fb : local;
 
 // =====================================================================
+// 예전 결(v1: '내 열쇠' 방식) 옮기기 — 응답을 그대로 가져와서 다시 검사하지 않게
+//  - v1 기기에는 localStorage 'gyeol.me' / 'gyeol.keys' 에 {id, secret} 가 남아 있다. 복구 링크(#/restore/아이디.열쇠)도 같은 값.
+//  - v1 로그인 = '아이디@gyeol.example.com' + 열쇠. 이 로그인으로 예전 원자료를 읽고(규칙의 legacyOwner),
+//    새 결(이름+생년월일+비밀번호)을 만든 뒤, 예전 문서와 예전 로그인 계정을 지운다.
+// =====================================================================
+const K_LEGACY_ME = 'gyeol.me';
+const K_LEGACY_KEYS = 'gyeol.keys';
+const legacyEmail = (id) => `${id}@${EMAIL_DOMAIN}`;
+const okLegacy = (k) => k && isId(k.id) && typeof k.secret === 'string' && k.secret.length >= 8;
+
+/** 이 기기에 남은 예전 열쇠들 → [{ id, secret, nickname }] (원격 모드에서만) */
+export function legacyKeys() {
+  if (mode !== 'remote') return [];
+  const out = new Map();
+  const keys = readJSON(K_LEGACY_KEYS, []);
+  for (const k of [readJSON(K_LEGACY_ME, null), ...(Array.isArray(keys) ? keys : [])]) {
+    if (okLegacy(k) && !out.has(k.id)) out.set(k.id, { id: k.id, secret: k.secret, nickname: typeof k.nickname === 'string' ? k.nickname : '' });
+  }
+  return [...out.values()];
+}
+/** 복구 링크로 받은 예전 열쇠를 이 기기에 적어 둔다 */
+export function addLegacyKey({ id, secret, nickname = '' }) {
+  if (!okLegacy({ id, secret })) return false;
+  const keys = readJSON(K_LEGACY_KEYS, []);
+  const list = (Array.isArray(keys) ? keys : []).filter((k) => k && k.id !== id);
+  ls.set(K_LEGACY_KEYS, JSON.stringify([{ id, secret, nickname }, ...list].slice(0, 12)));
+  return true;
+}
+export function forgetLegacyKey(id) {
+  const keys = readJSON(K_LEGACY_KEYS, []);
+  ls.set(K_LEGACY_KEYS, JSON.stringify((Array.isArray(keys) ? keys : []).filter((k) => k && k.id !== id)));
+  const me = readJSON(K_LEGACY_ME, null);
+  if (me && me.id === id) ls.del(K_LEGACY_ME);
+}
+
+async function legacyOpen(key) {
+  if (mode !== 'remote') throw fail('legacy_gone');
+  let d;
+  try { d = await authCall('accounts:signInWithPassword', { email: legacyEmail(key.id), password: key.secret, returnSecureToken: true }); }
+  catch (e) { throw e.code === 'bad_login' ? fail('legacy_gone') : e; }
+  const r = await http(withKey(`${FS_BASE}:batchGet`), { method: 'POST', token: d.idToken, body: { documents: [docName(`profiles/${key.id}`), docName(`raw/${key.id}`)] } });
+  if (!r.ok) throw fsError(r);
+  const docs = new Map();
+  for (const x of Array.isArray(r.data) ? r.data : []) if (x && x.found) docs.set(relPath(x.found.name), x.found);
+  const pd = docs.get(`profiles/${key.id}`);
+  const rd = docs.get(`raw/${key.id}`);
+  const prof = pd ? profileOf(pd) : null;
+  const raw = rd ? parseJSON(docData(rd).data) : null;
+  return { token: d.idToken, prof, card: prof ? parseJSON(prof.card) : null, raw };
+}
+
+/** 예전 결 미리 보기 → { id, nickname, birth, birthKey, rooms, ready } */
+export async function legacyPeek(key) {
+  const o = await legacyOpen(key);
+  if (!o.prof) throw fail('legacy_gone');
+  const birth = o.raw && o.raw.birth ? o.raw.birth : null;
+  return {
+    id: key.id,
+    nickname: o.prof.nickname || key.nickname || '',
+    birth,
+    birthKey: birthKeyOf(birth),
+    rooms: o.prof.rooms.length,
+    ready: !!(o.raw && o.raw.answers && Object.keys(o.raw.answers).length && birth),
+  };
+}
+
+/**
+ * 예전 결을 새 결로 옮긴다 → { id }
+ * rebuild(raw, nickname, createdAt) → { card, raw } : 응답으로 카드를 새로 계산하는 함수(app이 넘겨준다)
+ */
+export async function moveLegacy({ key, password, rebuild }) {
+  const pw = cleanPassword(password);
+  const o = await legacyOpen(key);
+  if (!o.prof) throw fail('legacy_gone');
+  if (!o.raw || !o.raw.answers || !o.raw.birth) throw fail('legacy_empty');
+  const name = cleanName(o.prof.nickname || key.nickname);
+  const built = rebuild(o.raw, name, o.card && o.card.createdAt);
+  if (!built || !built.card) throw fail('legacy_empty');
+  let made;
+  try { made = await createProfile({ name, birthKey: birthKeyOf(o.raw.birth), password: pw, card: built.card, raw: built.raw }); }
+  catch (e) { throw e.code === 'exists' ? fail('exists', MSG.exists_moved) : e; }
+  // 예전에 들어가 있던 모임에 새 결로 다시 참여
+  for (const rid of o.prof.rooms) { try { await joinRoom(rid); } catch (e) { console.warn('모임 다시 참여 실패', rid, e); } }
+  // 예전 문서·예전 로그인 지우기 (실패해도 새 결은 이미 만들어졌으니 넘어간다)
+  try {
+    const dels = [...o.prof.rooms.map((rid) => ({ delete: docName(memberPath(rid, key.id)) })), { delete: docName(`raw/${key.id}`) }, { delete: docName(`profiles/${key.id}`) }];
+    for (let i = 0; i < dels.length; i += CHUNK) {
+      const r = await http(withKey(`${FS_BASE}:commit`), { method: 'POST', token: o.token, body: { writes: dels.slice(i, i + CHUNK) } });
+      if (!r.ok) throw fsError(r);
+    }
+    await authCall('accounts:delete', { idToken: o.token });
+  } catch (e) { console.warn('예전 결 정리 실패', e); }
+  forgetLegacyKey(key.id);
+  profileCache.delete(key.id);
+  roomCache.clear();
+  return { id: made.id };
+}
+
+// =====================================================================
 // 공개 인터페이스
 // =====================================================================
 export async function createRoom(name) {
@@ -902,4 +1004,5 @@ export default {
   mode, LIMITS, StoreError, clearCache, me, knownAccounts, switchTo, signOut, forgetAccount, birthKeyOf,
   createProfile, login, updateProfile, changePassword, getProfile, getProfiles, getRaw,
   createRoom, getRoom, joinRoom, leaveRoom, myRooms, deleteMe,
+  legacyKeys, addLegacyKey, forgetLegacyKey, legacyPeek, moveLegacy,
 };

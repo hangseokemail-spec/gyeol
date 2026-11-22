@@ -702,7 +702,7 @@ export function buildSelfSections(s) {
   }
 
   // 맨 끝 안내 한 번
-  sections[sections.length - 1].blocks.push({ type: 'callout', tone: 'info', text: '사주는 재미로 읽는 해석의 언어예요. 결 지도의 점수 계산에는 들어가지 않아요.' });
+  sections[sections.length - 1].blocks.push({ type: 'callout', tone: 'info', text: '사주는 재미로 읽는 해석의 언어예요. 성향 점수 계산에는 들어가지 않아요.' });
 
   return sections;
 }

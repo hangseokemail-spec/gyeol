@@ -3,12 +3,12 @@
 import { clamp, level } from './util/text.js';
 
 export const DIMS = [
-  { id: 'energy',   label: '에너지 방향', left: '혼자 충전',   right: '함께 충전',   emoji: '🔋', saju: 'E' },
-  { id: 'emotion',  label: '마음 날씨',   left: '잔잔한 호수', right: '출렁이는 바다', emoji: '🌦️', saju: 'N' },
-  { id: 'warmth',   label: '관계 온도',   left: '쿨한 직진',   right: '다정한 배려', emoji: '🫶', saju: 'A' },
-  { id: 'order',    label: '일하는 리듬', left: '즉흥 재즈',   right: '계획 오케스트라', emoji: '🎼', saju: 'C' },
-  { id: 'openness', label: '호기심',     left: '검증된 길',   right: '새로운 길',   emoji: '🧭', saju: 'O' },
-  { id: 'distance', label: '관계 거리',   left: '바짝 가까이', right: '적당한 거리', emoji: '📏', saju: 'D' },
+  { id: 'energy',   label: '에너지 방향', left: '혼자 충전',   right: '함께 충전',   emoji: '🔋', saju: 'E', hint: '사람들과 있을 때 힘이 나는지, 혼자 있을 때 힘이 나는지' },
+  { id: 'emotion',  label: '마음 날씨',   left: '잔잔한 호수', right: '출렁이는 바다', emoji: '🌦️', saju: 'N', hint: '일이 생겼을 때 마음이 얼마나 크게 움직이는지' },
+  { id: 'warmth',   label: '배려심',     left: '쿨한 직진',   right: '다정한 배려', emoji: '🫶', saju: 'A', hint: '사람을 대할 때 솔직함과 다정함 중 어느 쪽이 먼저 나오는지' },
+  { id: 'order',    label: '일하는 리듬', left: '즉흥 재즈',   right: '계획 오케스트라', emoji: '🎼', saju: 'C', hint: '일을 미리 계획해서 하는지, 그때그때 하는지' },
+  { id: 'openness', label: '호기심',     left: '검증된 길',   right: '새로운 길',   emoji: '🧭', saju: 'O', hint: '익숙한 방법과 새로운 방법 중 어느 쪽에 끌리는지' },
+  { id: 'distance', label: '거리 두기',   left: '바짝 가까이', right: '적당한 거리', emoji: '📏', saju: 'D', hint: '가까운 사이에서도 내 시간과 공간이 얼마나 필요한지' },
 ];
 
 const r = (v) => Math.round(clamp(v));
@@ -75,6 +75,12 @@ export function mirrors(card) {
 }
 
 /**
+ * 카드 계산 방식의 판 번호. 채점·통합 계산을 바꾸면 올린다.
+ * 각자 자기 결을 열 때 카드의 v가 이보다 낮으면 원자료(응답·생년월일)로 다시 계산해 저장한다 → 검사를 다시 할 필요가 없다.
+ */
+export const CARD_V = 1;
+
+/**
  * 공개 카드 만들기
  * @param {{nickname:string, scores:object, sajuPublic:object|null}} p
  *   scores = scoring.scoreAnswers() 결과, sajuPublic = saju.toPublicSaju() 결과
@@ -82,7 +88,7 @@ export function mirrors(card) {
 export function buildCard({ nickname, scores, sajuPublic }) {
   const { big5, axes, attach } = scores;
   const card = {
-    v: 1,
+    v: CARD_V,
     nickname: String(nickname || '').trim().slice(0, 12) || '익명',
     createdAt: new Date().toISOString(),
     big5: { ...big5 },

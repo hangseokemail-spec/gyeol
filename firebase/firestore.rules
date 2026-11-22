@@ -22,6 +22,11 @@ service cloud.firestore {
       return signedIn() && exists(profilePath(pid))
         && get(profilePath(pid)).data.owner == request.auth.uid;
     }
+    // 예전(v1) 결의 주인인가: v1 로그인 이메일은 '결아이디@gyeol.example.com' (v2 이메일은 32자라 겹치지 않음)
+    // 예전 결을 새 결로 옮길 때 원자료 읽기와 예전 문서 지우기에만 쓴다.
+    function legacyOwner(pid) {
+      return signedIn() && request.auth.token.email == pid + '@gyeol.example.com';
+    }
     // 이 요청(배치)이 끝난 뒤 기준으로 pid 의 주인인가
     function ownsProfileAfter(pid) {
       return signedIn() && existsAfter(profilePath(pid))
@@ -56,18 +61,19 @@ service cloud.firestore {
         && validCard(request.resource.data.card)
         && request.resource.data.rooms is list && request.resource.data.rooms.size() <= 50
         && request.resource.data.updatedAt is timestamp;
-      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+      allow delete: if signedIn() && (resource.data.get('owner', '') == request.auth.uid
+        || (resource.data.get('owner', '') == '' && legacyOwner(pid)));
     }
 
     // 원자료 (주인만)
     match /raw/{pid} {
-      allow get: if ownsProfile(pid);
+      allow get: if ownsProfile(pid) || legacyOwner(pid);
       allow create, update: if ownsProfileAfter(pid)
         && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
         && request.resource.data.data is string
         && request.resource.data.data.size() <= 131072
         && request.resource.data.updatedAt is timestamp;
-      allow delete: if ownsProfile(pid);
+      allow delete: if ownsProfile(pid) || legacyOwner(pid);
     }
 
     // 모임 (만들기는 로그인 없이도 — 검사 전에 모임부터 만들 수 있게)
@@ -99,7 +105,7 @@ service cloud.firestore {
           && validNick(request.resource.data.nickname)
           && validCard(request.resource.data.card)
           && request.resource.data.joinedAt is timestamp;
-        allow delete: if ownsProfile(pid);
+        allow delete: if ownsProfile(pid) || legacyOwner(pid);
       }
     }
   }
