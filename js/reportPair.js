@@ -15,7 +15,7 @@ import * as T from './copy/pairText.js';
 
 export const MODES = [
   { id: 'lover', label: '연인·부부', emoji: '💞', desc: '매일의 연락, 데이트, 함께 사는 하루에서 둘이 맞물리는 방식' },
-  { id: 'family', label: '가족', emoji: '🏡', desc: '명절, 집안일, 가족 단톡방 속 둘의 모습' },
+  { id: 'family', label: '가족', emoji: '🏡', desc: '명절, 집안일, 가족 채팅방 속 둘의 모습' },
   { id: 'friend', label: '친구', emoji: '🤝', desc: '약속, 여행, 고민 상담에서 드러나는 우정의 결' },
   { id: 'work', label: '직장 동료', emoji: '💼', desc: '회의, 마감, 업무 분담에서 만나는 둘의 호흡' },
   { id: 'mentor', label: '선후배·사제', emoji: '🌱', desc: '묻고 답하고 피드백을 주고받는 사이의 결' },
@@ -365,8 +365,8 @@ function bold(name, kind) {
 export function pairReport(cardA, cardB, modeId) {
   const mode = MODE_BY_ID[modeId] ? modeId : 'lover';
   const modeInfo = MODE_BY_ID[mode];
-  const nameA = String((cardA && cardA.nickname) || '나');
-  const nameB = String((cardB && cardB.nickname) || '상대');
+  const nameA = `${String((cardA && cardA.nickname) || '나')} 님`;
+  const nameB = `${String((cardB && cardB.nickname) || '상대')} 님`;
   const names = { A: nameA, B: nameB };
   const F = (text, extra) => fill(text, extra ? { ...names, ...extra } : names);
   const FO = (text, hi) => F(orient(text, hi));

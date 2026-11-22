@@ -106,6 +106,34 @@ function ellipsePath(cx, cy, rx, ry) {
   return `M${f1(cx - rx)} ${f1(cy)}a${f1(rx)} ${f1(ry)} 0 1 0 ${f1(rx * 2)} 0a${f1(rx)} ${f1(ry)} 0 1 0 ${f1(-rx * 2)} 0`;
 }
 
+// ---------- 결 이름(일간 명사)마다 다른 무늬 ----------
+// 나뭇결=옹이 진 나뭇결, 풀잎결=풀잎, 햇살결=햇살, 등불결=불빛 고리, 언덕결=겹겹 언덕,
+// 흙결=밭고랑과 씨앗, 서릿결=각진 서리 결정, 은빛결=가는 선과 반짝임, 물결=큰 물결과 파문, 이슬결=이슬방울
+const GAN_KEY = { '甲': '갑', '乙': '을', '丙': '병', '丁': '정', '戊': '무', '己': '기', '庚': '경', '辛': '신', '壬': '임', '癸': '계' };
+const MOTIFS = {
+  갑: { amp: 0.75, freq: 0.85, knot: 'knot', minKnots: 2 },
+  을: { amp: 1.0, freq: 1.15, knot: 'knot', deco: 'blades' },
+  병: { amp: 0.7, freq: 0.8, knot: 'none', deco: 'rays' },
+  정: { amp: 0.9, freq: 1.0, knot: 'glow', minKnots: 2 },
+  무: { amp: 1.35, freq: 0.5, knot: 'none', deco: 'hills' },
+  기: { amp: 0.5, freq: 1.0, knot: 'none', deco: 'seeds', calm: 0.35 },
+  경: { amp: 0.9, freq: 1.2, knot: 'none', jag: true, deco: 'frost' },
+  신: { amp: 0.6, freq: 1.3, knot: 'none', thin: true, deco: 'sparkle' },
+  임: { amp: 1.65, freq: 0.8, knot: 'ripple', minKnots: 2 },
+  계: { amp: 0.8, freq: 1.1, knot: 'none', thin: true, deco: 'dew' },
+};
+const DEFAULT_MOTIF = { amp: 1, freq: 1, knot: 'knot' };
+/** 카드의 무늬 종류 (일간 명사 기준) */
+export function motifOf(card) {
+  const g = card && card.saju && (card.saju.dayGanKo || GAN_KEY[card.saju.dayGan]);
+  return (g && MOTIFS[g]) ? { key: g, ...MOTIFS[g] } : { key: null, ...DEFAULT_MOTIF };
+}
+function polyPath(pts) {
+  if (pts.length < 2) return '';
+  return pts.map((p, i) => `${i ? 'L' : 'M'}${f1(p[0])} ${f1(p[1])}`).join('');
+}
+function circlePath(cx, cy, r) { return ellipsePath(cx, cy, r, r); }
+
 /**
  * 결 무늬의 선 정보
  * @param {object} card  공개 카드 (dims, saju, nickname, createdAt)
@@ -123,10 +151,12 @@ export function gyeolGeometry(card, opts = {}) {
   const scale = (W / 800) * (opts.strokeScale || 1);
 
   const e = d.energy / 100, em = d.emotion / 100, o = d.order / 100, op = d.openness / 100, dist = d.distance / 100;
-  const chaos = 1 - o;
+  const M = opts.motif === false ? { ...DEFAULT_MOTIF } : motifOf(card);
+  const decoScale = opts.deco ?? 1;
+  const chaos = (1 - o) * (1 - (M.calm || 0));
 
   // 에너지 → 선 개수, 관계 거리 → 선 간격(가까울수록 다발로 뭉침)
-  const n = Math.max(5, Math.round((11 + e * 20) * (opts.countScale ?? 1) * (0.55 + 0.45 * detail)));
+  const n = Math.max(5, Math.round((11 + e * 20) * (opts.countScale ?? 1) * (0.55 + 0.45 * detail) * (M.thin ? 1.3 : 1)));
   const huddle = (1 - dist) * 0.78;
   const bundle = 3 + Math.floor(R() * 2);
   const top = -0.12 * H, span = 1.24 * H;
@@ -141,15 +171,17 @@ export function gyeolGeometry(card, opts = {}) {
   }
 
   // 마음 날씨 → 물결 진폭, 호기심 → 주파수 변화, 일하는 리듬 → 위상 정돈
-  const amp = H * (0.018 + 0.1 * em);
-  const f0 = 0.7 + R() * 0.9;
+  const amp = H * (0.018 + 0.1 * em) * M.amp;
+  const f0 = (0.7 + R() * 0.9) * M.freq;
   const phi0 = R() * Math.PI * 2;
   const dphi = (R() - 0.5) * 0.5;
   const chirpA = op * 1.6, chirpF = 0.5 + R() * 1.2, chirpP = R() * Math.PI * 2;
 
   // 옹이(나뭇결의 눈): 1~3개, 호기심이 많을수록 늘어남
   const knots = [];
-  const nk = 1 + (R() < op ? 1 : 0) + (R() < op * 0.35 ? 1 : 0);
+  let nk = 1 + (R() < op ? 1 : 0) + (R() < op * 0.35 ? 1 : 0);
+  if (M.minKnots) nk = Math.max(nk, M.minKnots);
+  if (M.knot === 'none') nk = 0;
   for (let k = 0; k < nk; k++) {
     knots.push({ x: W * (0.18 + R() * 0.64), y: H * (0.22 + R() * 0.56), r: Math.min(H, W * 0.8) * (0.05 + R() * 0.05) * (0.85 + em * 0.3) });
   }
@@ -175,6 +207,7 @@ export function gyeolGeometry(card, opts = {}) {
     return y;
   };
 
+  const lines = [];
   for (let i = 0; i < n; i++) {
     const L = {
       a: amp * (1 - chaos * 0.45 + chaos * 0.9 * R()),
@@ -185,13 +218,19 @@ export function gyeolGeometry(card, opts = {}) {
       nf: 2.5 + R() * 3,
       np: R() * Math.PI * 2,
     };
+    lines.push({ L, y0: baseY[i] });
     const pts = [];
-    for (let x = -0.06 * W; x <= W * 1.06 + 0.1; x += step) pts.push([x, lineY(x, baseY[i], L)]);
+    const st = M.jag ? step * 1.6 : step;
+    for (let x = -0.06 * W; x <= W * 1.06 + 0.1; x += st) {
+      let yy = lineY(x, baseY[i], L);
+      if (M.jag) yy += ((Math.round(x / st) % 2) ? 1 : -1) * amp * 0.22 * (0.6 + R() * 0.8);
+      pts.push([x, yy]);
+    }
     const color = colorBag[Math.floor(R() * colorBag.length)];
     const isInk = color === pal.ink;
     const ring = i % 5 === 2;
-    const w = scale * (isInk ? 0.7 + R() * 0.5 : (0.9 + R() * 1.5) * (ring ? 1.9 : 1));
-    paths.push({ d: smoothPath(pts), stroke: color, width: f1(w * 10) / 10, opacity: isInk ? 0.4 : f1((0.62 + R() * 0.36) * 100) / 100 });
+    const w = scale * (isInk ? 0.7 + R() * 0.5 : (0.9 + R() * 1.5) * (ring ? 1.9 : 1)) * (M.thin ? 0.62 : 1);
+    paths.push({ d: M.jag ? polyPath(pts) : smoothPath(pts), stroke: color, width: f1(w * 10) / 10, opacity: isInk ? 0.4 : f1((0.62 + R() * 0.36) * 100) / 100 });
 
     // 갈래: 호기심이 많을수록 선이 갈라져 나감
     if (R() < branchP) {
@@ -207,13 +246,83 @@ export function gyeolGeometry(card, opts = {}) {
     }
   }
 
-  // 옹이 테두리
+  // 옹이 테두리 (물결은 파문, 등불은 불빛 고리)
   for (const K of knots) {
-    const rings = 3 + Math.floor(R() * 2);
-    const flat = 0.38 + R() * 0.1;
+    if (M.knot === 'glow') {
+      const rings = 4 + Math.floor(R() * 2);
+      for (let j = 0; j < rings; j++) {
+        const r = K.r * (0.22 + j * 0.42);
+        paths.push({ d: circlePath(K.x, K.y, r), stroke: j < 2 ? pal.accent : pal.light, width: f1(scale * (j === 0 ? 2.2 : 1.1) * 10) / 10, opacity: f1((0.75 - j * 0.12) * 100) / 100 });
+      }
+      continue;
+    }
+    const rings = (M.knot === 'ripple' ? 4 : 3) + Math.floor(R() * 2);
+    const flat = M.knot === 'ripple' ? 0.32 : 0.38 + R() * 0.1;
     for (let j = 0; j < rings; j++) {
-      const rx = K.r * (0.28 + j * 0.34), ry = rx * (flat + j * 0.03);
-      paths.push({ d: ellipsePath(K.x, K.y, rx, ry), stroke: j === 0 ? pal.deep : pal.base, width: f1(scale * (1 + R()) * 10) / 10, opacity: 0.6 });
+      const rx = K.r * (0.28 + j * (M.knot === 'ripple' ? 0.46 : 0.34)), ry = rx * (flat + j * 0.03);
+      paths.push({ d: ellipsePath(K.x, K.y, rx, ry), stroke: j === 0 ? pal.deep : pal.base, width: f1(scale * (1 + R()) * 10) / 10, opacity: M.knot === 'ripple' ? f1((0.7 - j * 0.1) * 100) / 100 : 0.6 });
+    }
+  }
+
+  // 결 이름에 맞춘 장식
+  const lineAt = (x) => { const k = lines[Math.floor(R() * lines.length)]; return k ? lineY(x, k.y0, k.L) : H / 2; };
+  const cnt = (a, b) => Math.max(1, Math.round((a + R() * (b - a)) * (0.45 + 0.55 * detail) * decoScale));
+  if (decoScale > 0 && M.deco === 'rays') {
+    const cx = W * (0.74 + R() * 0.16), cy = H * (0.1 + R() * 0.12), r0 = Math.min(W, H) * 0.09;
+    paths.push({ d: circlePath(cx, cy, r0 * 0.55), stroke: pal.accent, width: f1(scale * 2.2 * 10) / 10, opacity: 0.75 });
+    paths.push({ d: circlePath(cx, cy, r0 * 0.9), stroke: pal.light, width: f1(scale * 1.2 * 10) / 10, opacity: 0.55 });
+    const nr = cnt(9, 15);
+    for (let k = 0; k < nr; k++) {
+      const a = Math.PI * (0.52 + (k + R() * 0.5) / nr * 0.62);
+      const len = Math.max(W, H) * (0.35 + R() * 0.5);
+      paths.push({ d: polyPath([[cx + Math.cos(a) * r0 * 1.2, cy + Math.sin(a) * r0 * 1.2], [cx + Math.cos(a) * len, cy + Math.sin(a) * len]]), stroke: k % 3 ? pal.light : pal.accent, width: f1(scale * (0.8 + R()) * 10) / 10, opacity: 0.45 });
+    }
+  }
+  if (decoScale > 0 && M.deco === 'blades') {
+    const nb = cnt(14, 26);
+    for (let k = 0; k < nb; k++) {
+      const x0 = W * (k + R() * 0.8) / nb, y0 = H * 1.03, hgt = H * (0.18 + R() * 0.3), lean = (R() - 0.5) * W * 0.12 + W * 0.03;
+      paths.push({ d: `M${f1(x0)} ${f1(y0)}Q${f1(x0 + lean * 0.2)} ${f1(y0 - hgt * 0.6)} ${f1(x0 + lean)} ${f1(y0 - hgt)}`, stroke: k % 2 ? pal.base : pal.deep, width: f1(scale * (1.1 + R() * 1.2) * 10) / 10, opacity: 0.7 });
+    }
+  }
+  if (decoScale > 0 && M.deco === 'hills') {
+    const nh = 3 + Math.floor(R() * 2);
+    for (let k = 0; k < nh; k++) {
+      const base = H * (0.62 + k * 0.1), hh = H * (0.12 + R() * 0.12), ph = R() * Math.PI * 2, fq = 0.8 + R() * 0.9;
+      const pts = [];
+      for (let x = -0.05 * W; x <= W * 1.05; x += step) pts.push([x, base - hh * Math.pow(Math.max(0, Math.sin(Math.PI * fq * x / W + ph)), 1.6)]);
+      paths.push({ d: smoothPath(pts), stroke: k % 2 ? pal.deep : pal.base, width: f1(scale * (1.6 + k * 0.4) * 10) / 10, opacity: 0.72 });
+    }
+  }
+  if (decoScale > 0 && (M.deco === 'seeds' || M.deco === 'dew')) {
+    const dew = M.deco === 'dew';
+    const nd = dew ? cnt(16, 30) : cnt(26, 46);
+    for (let k = 0; k < nd; k++) {
+      const x = W * R(), y = lineAt(x) + (dew ? -scale * 3 : 0);
+      const r = scale * (dew ? 2.6 + R() * 3.4 : 1.3 + R() * 1.1);
+      paths.push({ d: circlePath(x, y, r), stroke: dew ? (k % 3 ? pal.light : pal.accent) : pal.deep, width: f1(scale * (dew ? 1.3 : 1.8) * 10) / 10, opacity: dew ? 0.8 : 0.65 });
+    }
+  }
+  if (decoScale > 0 && M.deco === 'frost') {
+    const nf = cnt(4, 8);
+    for (let k = 0; k < nf; k++) {
+      const cx = W * (0.08 + R() * 0.84), cy = H * (0.1 + R() * 0.8), r = Math.min(W, H) * (0.03 + R() * 0.035), rot = R() * Math.PI;
+      for (let j = 0; j < 3; j++) {
+        const a = rot + j * Math.PI / 3;
+        const ax = Math.cos(a) * r, ay = Math.sin(a) * r;
+        paths.push({ d: polyPath([[cx - ax, cy - ay], [cx + ax, cy + ay]]), stroke: pal.deep, width: f1(scale * 1.3 * 10) / 10, opacity: 0.7 });
+        for (const sgn of [1, -1]) {
+          const bx = cx + sgn * ax * 0.55, by = cy + sgn * ay * 0.55, bl = r * 0.32;
+          paths.push({ d: polyPath([[bx + Math.cos(a + sgn * 2.3) * bl, by + Math.sin(a + sgn * 2.3) * bl], [bx, by], [bx + Math.cos(a - sgn * 2.3) * bl, by + Math.sin(a - sgn * 2.3) * bl]]), stroke: pal.base, width: f1(scale * 1 * 10) / 10, opacity: 0.6 });
+        }
+      }
+    }
+  }
+  if (decoScale > 0 && M.deco === 'sparkle') {
+    const ns = cnt(9, 16);
+    for (let k = 0; k < ns; k++) {
+      const cx = W * R(), cy = H * (0.06 + R() * 0.88), r = Math.min(W, H) * (0.012 + R() * 0.022);
+      paths.push({ d: `${polyPath([[cx - r, cy], [cx + r, cy]])}${polyPath([[cx, cy - r * 1.5], [cx, cy + r * 1.5]])}`, stroke: k % 2 ? pal.accent : pal.deep, width: f1(scale * 1.2 * 10) / 10, opacity: 0.75 });
     }
   }
 
@@ -250,7 +359,7 @@ function cached(key, fn) {
  */
 export function drawGyeol(card, opts = {}) {
   const width = Math.round(opts.width || 800), height = Math.round(opts.height || 500);
-  const key = ['g', card && card.nickname, card && card.createdAt, JSON.stringify(card && card.dims), card && card.saju && card.saju.dayElement, width, height, opts.seed, opts.element, opts.dark, opts.detail, opts.animate, opts.bg, opts.strokeScale].join('|');
+  const key = ['g', card && card.nickname, card && card.createdAt, JSON.stringify(card && card.dims), card && card.saju && card.saju.dayElement, card && card.saju && card.saju.dayGan, width, height, opts.seed, opts.element, opts.dark, opts.detail, opts.animate, opts.bg, opts.strokeScale, opts.deco].join('|');
   return cached(key, () => {
     const g = gyeolGeometry(card, { ...opts, width, height });
     return toSvg([g], { width, height, bg: opts.bg ?? g.bg, animate: opts.animate, label: '결 무늬' });
@@ -268,8 +377,8 @@ export function pairGeometry(cardA, cardB, opts = {}) {
   const lift = height * 0.2;
   const warpA = (x) => lift * Math.cos(Math.PI * Math.min(1, Math.max(0, x / width))) * -1;
   const warpB = (x) => lift * Math.cos(Math.PI * Math.min(1, Math.max(0, x / width)));
-  const gA = gyeolGeometry(cardA, { width, height, detail: opts.detail, dark: opts.dark, element: opts.elementA, warp: warpA, countScale: 0.62, strokeScale: opts.strokeScale });
-  const gB = gyeolGeometry(cardB, { width, height, detail: opts.detail, dark: opts.dark, element: opts.elementB, warp: warpB, countScale: 0.62, strokeScale: opts.strokeScale });
+  const gA = gyeolGeometry(cardA, { width, height, detail: opts.detail, dark: opts.dark, element: opts.elementA, warp: warpA, countScale: 0.62, strokeScale: opts.strokeScale, deco: 0.45 });
+  const gB = gyeolGeometry(cardB, { width, height, detail: opts.detail, dark: opts.dark, element: opts.elementB, warp: warpB, countScale: 0.62, strokeScale: opts.strokeScale, deco: 0.45 });
   // 서로 번갈아 그려서 엮인 느낌을 낸다
   const paths = [];
   const len = Math.max(gA.paths.length, gB.paths.length);

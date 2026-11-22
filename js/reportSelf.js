@@ -13,6 +13,7 @@ import {
 } from './copy/selfWords.js';
 import { TYPE16, AXES16 } from './copy/type16.js';
 import { BIG5, RELATION } from './copy/lensText.js';
+import { nameReading } from './nameReading.js';
 
 /* ───────────────────────── 공용 계산 ───────────────────────── */
 
@@ -54,11 +55,49 @@ function sideName(id, dir) {
 
 /* ───────────────────────── 결 이름 ───────────────────────── */
 
+// 결 이름 세분화: [부사(둘째 갈래)] + [형용사(첫째 갈래, 4개)] + [명사(일간/차원)]
+const ADJ4 = {
+  'energy+': ['어울리는', '북적이는', '활기찬', '들썩이는'],
+  'energy-': ['차분한', '고요한', '묵직한', '사색하는'],
+  'emotion+': ['섬세한', '일렁이는', '촉촉한', '뭉클한'],
+  'emotion-': ['잔잔한', '담담한', '단단한', '흔들림 없는'],
+  'warmth+': ['다정한', '포근한', '살가운', '따뜻한'],
+  'warmth-': ['쿨한', '담백한', '올곧은', '반듯한'],
+  'order+': ['가지런한', '반듯한', '야무진', '꼼꼼한'],
+  'order-': ['자유로운', '즉흥적인', '유연한', '거침없는'],
+  'openness+': ['호기심 많은', '반짝이는', '엉뚱한', '새뜻한'],
+  'openness-': ['듬직한', '한결같은', '믿음직한', '찬찬한'],
+  'distance+': ['산뜻한', '독립적인', '느슨한', '홀가분한'],
+  'distance-': ['끈끈한', '정겨운', '붙임성 있는', '살가운'],
+};
+const ADV3 = {
+  'energy+': ['어울려', '북적이게', '활기차게'],
+  'energy-': ['고요히', '혼자서', '차분히'],
+  'emotion+': ['일렁이며', '섬세하게', '뭉클하게'],
+  'emotion-': ['잔잔하게', '담담하게', '단단하게'],
+  'warmth+': ['다정하게', '포근하게', '살갑게'],
+  'warmth-': ['쿨하게', '담백하게', '반듯하게'],
+  'order+': ['가지런히', '야무지게', '차곡차곡'],
+  'order-': ['자유롭게', '즉흥적으로', '유유히'],
+  'openness+': ['호기심 가득', '엉뚱하게', '반짝이며'],
+  'openness-': ['묵묵히', '한결같이', '듬직하게'],
+  'distance+': ['산뜻하게', '느슨하게', '홀가분히'],
+  'distance-': ['끈끈하게', '정답게', '바투'],
+};
+const SEASON_ADV = { 봄: '봄날', 여름: '한여름', 가을: '늦가을', 겨울: '겨울밤' };
+const NEUTRAL_ADV = ['은은히', '가만히', '무던히', '곰곰이'];
+
 export function gyeolName(card) {
+  const seed = seedOf(card);
   const ranked = rankDims(card);
   const top = ranked[0];
-  let adj = top.dir === '0' ? ADJ_BALANCED : ADJ[top.id + top.dir][top.d >= STRONG ? 1 : 0];
+  // 형용사 (가장 두드러진 갈래). 약하면 앞쪽(순한) 2개, 뚜렷하면 뒤쪽(센) 2개
+  const adjSet = top.dir === '0' ? [ADJ_BALANCED] : ADJ4[top.id + top.dir];
+  let ai = (top.d >= STRONG ? 2 : 0) + (mixSeed(seed, 'adj') & 1);
+  if (ai >= adjSet.length) ai = adjSet.length - 1;
+  let adj = adjSet[ai];
 
+  // 명사 (일간 우선, 없으면 차원)
   let noun, emoji, element = null;
   const s = card.saju;
   if (s && (s.dayGanKo || s.dayElement)) {
@@ -67,15 +106,25 @@ export function gyeolName(card) {
     const n = NOUN_BY_GAN[gan] || NOUN_BALANCED;
     noun = n.noun; emoji = n.emoji; element = s.dayElement || null;
   } else {
-    // 사주가 없으면 성격 차원으로. 형용사와 겹치지 않게 두 번째로 두드러진 차원을 먼저 쓴다.
     const second = ranked.slice(1).find((x) => x.dir !== '0');
     const src = second || (top.dir !== '0' ? top : null);
     const n = src ? NOUN_BY_DIM[src.id + src.dir] : NOUN_BALANCED;
     noun = n.noun; emoji = n.emoji;
   }
-  // '섬세한 섬결'처럼 첫 글자가 겹쳐 말이 꼬이면 같은 칸의 다른 형용사로
-  if (top.dir !== '0' && adj[0] === noun[0]) adj = ADJ[top.id + top.dir][top.d >= STRONG ? 0 : 1];
-  return { adj, noun, full: `${adj} ${noun}`, element, emoji };
+  if (top.dir !== '0' && adj[0] === noun[0]) { ai = (ai + 1) % adjSet.length; adj = adjSet[ai]; }
+
+  // 부사 (둘째로 두드러진 갈래). 둘째가 가운데쯤(≤8)이면 태어난 계절. 둘 다 없으면 두 단어로.
+  const second = ranked[1];
+  let adv = null;
+  if (second && second.d > 8 && second.dir !== '0' && ADV3[second.id + second.dir]) {
+    const set = ADV3[second.id + second.dir];
+    adv = set[mixSeed(seed, 'adv') % set.length];
+    if (adv.slice(0, 2) === adj.slice(0, 2)) adv = set[(mixSeed(seed, 'adv') + 1) % set.length];
+  } else if (s && SEASON_ADV[s.season]) {
+    adv = SEASON_ADV[s.season];
+  }
+  const top2 = ranked.slice(0, 2).map((x) => x.id + (x.dir === '0' ? '0' : x.dir));
+  return { adv, adj, noun, full: adv ? `${adv} ${adj} ${noun}` : `${adj} ${noun}`, element, emoji, top: top2 };
 }
 
 /* ───────────────────────── 규칙 엔진 ───────────────────────── */
@@ -432,6 +481,59 @@ function secMirrors(card) {
   return { id: 'mirrors', title: hasSaju ? '세 거울 비교' : '두 거울 비교', emoji: '🪞', blocks };
 }
 
+const LENS_LABEL = { test: '성격검사', type: '16유형 성향', saju: '사주' };
+const sideKey = (s) => (s === 'left' ? 'low' : s === 'right' ? 'high' : 'mid');
+const sideOf = (v) => (v == null ? null : ({ low: 'left', mid: 'mid', high: 'right' }[level(v, 45, 55)]));
+
+/** 종합 결과: 세(두) 렌즈를 다수결로 묶고, 다른 쪽은 '소수 의견'으로 */
+function secSynthesis(card) {
+  const ms = mirrorList(card);
+  const hasSaju = !!card.saju;
+  const items = ms.map((m) => {
+    const votes = { test: sideOf(m.test), type: sideOf(m.type), saju: sideOf(m.saju) };
+    const defs = ['test', 'type', 'saju'].filter((k) => votes[k] && votes[k] !== 'mid');
+    let L = 0, R = 0;
+    defs.forEach((k) => { if (votes[k] === 'left') L += 1; else R += 1; });
+    let side;
+    if (L === 0 && R === 0) side = 'mid';
+    else if (L > R) side = 'left';
+    else if (R > L) side = 'right';
+    else side = votes.test && votes.test !== 'mid' ? votes.test : 'right'; // 동률이면 성격검사 쪽
+    const T = MIRROR_TEXT[m.id] || {};
+    const text = T[sideKey(side)] || '';
+    // 소수 의견: 다수와 반대쪽을 가리키는 렌즈
+    const dissent = defs.filter((k) => votes[k] !== side);
+    let minority = null;
+    if (dissent.length && side !== 'mid') {
+      const otherSide = votes[dissent[0]];
+      const otherLabel = otherSide === 'left' ? m.left : m.right;
+      const names = joinNames(dissent.map((k) => LENS_LABEL[k]));
+      const tail = dissent.includes('saju') && dissent.length === 1
+        ? '타고난 바탕은 그쪽에 더 가까울 수 있어요.'
+        : '상황에 따라 그 모습도 꽤 자주 나와요.';
+      minority = `${josa(names, '은')} '${otherLabel}' 쪽으로 봐요. ${tail}`;
+    }
+    return { id: m.id, label: m.label, emoji: DIM_BY_ID[m.id] && DIM_BY_ID[m.id].emoji, side, sideLabel: side === 'mid' ? '가운데쯤' : (side === 'left' ? m.left : m.right), votes, text, minority };
+  });
+  const agree = items.filter((it) => it.side !== 'mid' && !it.minority).length;
+  const split = items.filter((it) => it.minority).length;
+  const total = COUNT_WORD[items.length] || String(items.length);
+  let lead;
+  if (split === 0 && agree === 0) lead = '여러 렌즈가 대부분 가운데쯤을 가리켜요. 상황에 따라 모양을 바꾸는 결이라는 뜻이에요.';
+  else if (split === 0) lead = `${total} 갈래에서 렌즈들이 큰 엇갈림 없이 같은 쪽을 가리켜요. 그만큼 또렷한 결이에요.`;
+  else lead = `${total} 갈래 중 ${COUNT_WORD[split] || split} 곳은 렌즈끼리 보는 쪽이 갈려요. 그런 곳엔 '소수 의견'으로 다른 해석도 같이 담았어요.`;
+  const intro = hasSaju
+    ? '**성격검사**, **16유형 성향**, **사주** 세 렌즈를 한자리에 모아, 더 많은 쪽으로 해석을 정리했어요. 다르게 보는 렌즈가 있으면 ‘소수 의견’으로 함께 적어 뒀어요.'
+    : '**성격검사**와 **16유형 성향** 두 렌즈를 모아, 더 많은 쪽으로 해석을 정리했어요. 생년월일을 넣으면 **사주** 렌즈가 하나 더 생겨요.';
+  const blocks = [P(intro), { type: 'lead', text: lead }, { type: 'synth', items }];
+  const pts = items.filter((it) => it.side !== 'mid').slice(0, 3).map((it) => `${it.label} · ${it.sideLabel}`);
+  return {
+    id: 'synthesis', title: '종합 결과', emoji: '🧭',
+    summary: { lead: lead.replace(/\{N[^}]*\}/g, '나 님'), points: pts.length ? pts : ['여러 렌즈를 한눈에'] },
+    blocks,
+  };
+}
+
 function secManual(card, active, seed, name) {
   const d = card.dims;
   const kv = [
@@ -445,7 +547,7 @@ function secManual(card, active, seed, name) {
   const opt = { min: 3, max: 3 };
   return {
     id: 'manual', title: '{N} 사용 설명서', emoji: '📖',
-    subtitle: '단톡방에 올려서 미리 알려 주세요. 다들 고마워할 거예요.',
+    subtitle: '모임에 공유해서 미리 알려 주세요. 다들 고마워할 거예요.',
     blocks: [
       { type: 'kv', items: kv },
       head('이렇게 대해 주세요'), list('good', collect(active, 'manual.do', seed, card, opt)),
@@ -535,21 +637,20 @@ function lensType16(card) {
 }
 
 function lensSaju(card) {
+  let nameSecs = [];
+  try { const nr = nameReading(card.nickname, card.saju); if (nr) nameSecs = nr.sections; } catch (e) { nameSecs = []; }
   if (!card.saju) {
-    return {
-      id: 'saju', title: '사주', emoji: '🌗',
-      sections: [{
-        id: 'saju-empty', title: '사주', emoji: '🌗',
-        blocks: [{ type: 'callout', tone: 'info', text: '생년월일을 넣으면 이 탭이 열려요. 다시 검사할 때 출생 정보를 입력해 보세요.' }],
-      }],
-    };
+    const empty = { id: 'saju-empty', title: '사주', emoji: '🌗', blocks: [{ type: 'callout', tone: 'info', text: '생년월일을 넣으면 이 탭이 열려요. 다시 검사할 때 출생 정보를 입력해 보세요.' }] };
+    return { id: 'saju', title: '사주', emoji: '🌗', sections: [...nameSecs, empty] };
   }
   let sections = [];
   try { sections = sajuSelfSections(card.saju, card.nickname) || []; } catch (e) { sections = []; }
   if (!sections.length) {
     sections = [{ id: 'saju-empty', title: '사주', emoji: '🌗', blocks: [{ type: 'callout', tone: 'info', text: '사주 풀이를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.' }] }];
   }
-  return { id: 'saju', title: '사주', emoji: '🌗', sections };
+  // 일간 이야기(첫 섹션) 다음에 이름 풀이를 끼운다
+  const out = sections.length ? [sections[0], ...nameSecs, ...sections.slice(1)] : nameSecs;
+  return { id: 'saju', title: '사주', emoji: '🌗', sections: out };
 }
 
 function lensRelation(card) {
@@ -642,12 +743,12 @@ export function selfReport(card) {
     secPeople(card, active, seed, snip),
     secMood(card, active, seed, snip),
     secFuture(card, active, seed, snip),
-    secMirrors(card),
+    secSynthesis(card),
     secManual(card, active, seed, name),
   ]);
 
   const lenses = [lensBig5(card), lensType16(card), lensSaju(card), lensRelation(card)]
     .map((l) => ({ ...l, sections: tidy(l.sections) }));
 
-  return deepFill({ hero, sections, lenses }, { N });
+  return deepFill({ hero, sections, lenses }, { N: `${N} 님` });
 }

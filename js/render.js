@@ -138,6 +138,8 @@ const BLOCKS = {
   },
 
   pillars: (b) => renderPillars(b),
+
+  synth: (b) => renderSynth(b),
 };
 
 /** 블록 하나 그리기 (모르는 type은 조용히 건너뜀) */
@@ -165,6 +167,50 @@ export function renderSections(sections, opts = {}) {
     wrap.append(sec);
   });
   return wrap;
+}
+
+// ---------- 요약 카드 (누르면 세부) ----------
+const clip = (t, n) => { const s = String(t || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim(); return s.length > n ? `${s.slice(0, n - 1)}…` : s; };
+
+/** summary가 없는 섹션에서 카드용 요약 뽑기 */
+export function autoSummary(s) {
+  if (s && s.summary && (s.summary.lead || (s.summary.points || []).length)) return s.summary;
+  const blocks = (s && s.blocks) || [];
+  const leadB = blocks.find((b) => b.type === 'lead') || blocks.find((b) => b.type === 'p');
+  const points = [];
+  for (const b of blocks) {
+    if (b.type === 'list') for (const it of b.items || []) { const t = typeof it === 'string' ? '' : it.title; if (t && points.length < 3) points.push(clip(t, 22)); }
+    if (b.type === 'scene' && b.title && points.length < 3) points.push(clip(b.title, 22));
+    if (b.type === 'synth') for (const it of b.items || []) { if (points.length < 3) points.push(clip(`${it.label} · ${it.sideLabel || ''}`, 22)); }
+  }
+  return { lead: leadB ? clip(leadB.text, 70) : clip(s && s.subtitle, 70), points };
+}
+
+/**
+ * 섹션들을 요약 카드 격자로. 카드를 누르면 onOpen(section) 호출(세부는 시트에서).
+ * opts.wide: 첫 카드를 넓게
+ */
+export function renderCards(sections, onOpen, opts = {}) {
+  const grid = h('div', { class: `cards${opts.cls ? ` ${opts.cls}` : ''}` });
+  (sections || []).filter(Boolean).forEach((s, i) => {
+    const sum = autoSummary(s);
+    grid.append(h('button', {
+      type: 'button', class: 'card', style: { '--d': `${Math.min(i, 8) * 50}ms` },
+      onclick: () => onOpen && onOpen(s), 'aria-haspopup': 'dialog',
+    },
+    h('span', { class: 'card-head' },
+      s.emoji ? h('span', { class: 'card-emoji', 'aria-hidden': 'true', text: s.emoji }) : null,
+      h('span', { class: 'card-title', text: s.title || '' })),
+    sum.lead ? h('span', { class: 'card-lead' }, rich(sum.lead)) : null,
+    (sum.points || []).length ? h('span', { class: 'card-points' }, sum.points.slice(0, 4).map((t) => h('span', { class: 'card-pt', text: t }))) : null,
+    h('span', { class: 'card-more', text: opts.moreLabel || '자세히 보기' })));
+  });
+  return grid;
+}
+
+/** 결 지도 같은 meter 블록을 한 줄 풀이 없이 짧게 */
+export function compactSection(s) {
+  return { ...s, blocks: (s.blocks || []).filter((b) => b.type === 'meter').map((b) => ({ ...b, items: (b.items || []).map((it) => ({ ...it, note: undefined })) })) };
 }
 
 // ---------- 양끝 막대 ----------
@@ -233,6 +279,35 @@ function renderMirrors(b) {
         nudge(dots.map(([k, v, n]) => ({ k, v: Number(v), n }))).map((m) => h('i', { class: `mk mk-${m.k}`, style: markStyle(m), title: m.n }))),
       h('div', { class: 'meter-ends' }, h('span', { text: it.left || '' }), h('span', { text: it.right || '' })),
       it.text ? h('p', { class: 'mirror-text' }, rich(it.text)) : null));
+  });
+  return box;
+}
+
+// ---------- 종합 결과 ----------
+const LENS_NAME = { test: '성격검사', type: '16유형 성향', saju: '사주' };
+function renderSynth(b) {
+  const items = b.items || [];
+  const box = h('div', { class: 'b-synth' },
+    h('ul', { class: 'legend', 'aria-label': '렌즈 설명' },
+      h('li', null, h('i', { class: 'vt vt-test', 'aria-hidden': 'true' }), h('span', { text: '성격검사' })),
+      h('li', null, h('i', { class: 'vt vt-type', 'aria-hidden': 'true' }), h('span', { text: '16유형 성향' })),
+      h('li', null, h('i', { class: 'vt vt-saju', 'aria-hidden': 'true' }), h('span', { text: '사주' }))));
+  items.forEach((it, idx) => {
+    const votes = it.votes || {};
+    const lensDots = ['test', 'type', 'saju'].filter((k) => votes[k] != null).map((k) => {
+      const v = votes[k];
+      const agree = v === it.side || (it.side === 'mid' && v === 'mid');
+      return h('i', { class: `vt vt-${k}${agree ? '' : ' vt-off'}`, title: `${LENS_NAME[k]}: ${v === 'left' ? '왼쪽' : v === 'right' ? '오른쪽' : '가운데'}` });
+    });
+    const det = h('details', { class: 'synth', open: idx === 0 ? true : null },
+      h('summary', { class: 'synth-head' },
+        it.emoji ? h('span', { class: 'synth-emoji', 'aria-hidden': 'true', text: it.emoji }) : null,
+        h('span', { class: 'synth-label', text: it.label || '' }),
+        h('span', { class: `synth-side synth-${it.side || 'mid'}`, text: it.sideLabel || '' }),
+        h('span', { class: 'synth-votes', 'aria-hidden': 'true' }, lensDots)),
+      it.text ? h('p', { class: 'synth-text' }, rich(it.text)) : null,
+      it.minority ? h('p', { class: 'synth-minor' }, h('span', { class: 'synth-minor-tag', text: '소수 의견' }), rich(String(it.minority).replace(/^소수 의견\s*[—–-]\s*/, ''))) : null);
+    box.append(det);
   });
   return box;
 }

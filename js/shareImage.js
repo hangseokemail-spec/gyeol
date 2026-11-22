@@ -76,8 +76,8 @@ export async function drawShareCanvas(card, info = {}) {
   // 닉네임의 결
   ctx.fillStyle = INK2;
   ctx.textBaseline = 'alphabetic';
-  fitText(ctx, `${card.nickname || ''}의 결`, CW, 36, 500, SANS);
-  ctx.fillText(`${card.nickname || ''}의 결`, L, y);
+  fitText(ctx, `${card.nickname || ''} 님의 결`, CW, 36, 500, SANS);
+  ctx.fillText(`${card.nickname || ''} 님의 결`, L, y);
   y += 104;
 
   // 결 이름

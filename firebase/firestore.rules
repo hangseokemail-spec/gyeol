@@ -1,24 +1,76 @@
 rules_version = '2';
 
-// 결 — 파이어베이스 보안 규칙
+// 결 — 파이어베이스 보안 규칙 (v2: 이름+생년월일+비밀번호 로그인)
+// 신원
+//  - 로그인 계정은 앱이 이름+생년월일로 자동으로 만든다(실제 메일 아님). 계정 uid 와 결 아이디(pid)는 따로다.
+//  - 결의 주인 = profiles/{pid}.owner 가 로그인한 uid.  accounts/{uid} 에는 내 pid 하나만 적는다.
 // 원칙
-//  1) 결과 카드(profiles, 모임 참여자 목록)는 아이디를 아는 사람이면 누구나 읽을 수 있다.
-//  2) 원자료(raw: 문항 응답·생년월일·사주 원국)는 본인만 읽고 쓴다.
-//  3) 내 결과를 고치거나 지우는 건 본인만. 본인 확인은 '아이디@gyeol.example.com' 계정으로 로그인했는지로 한다.
-//     (이 계정은 앱이 자동으로 만드는 것이고, 실제 메일 주소가 아니에요. 비밀번호가 곧 '내 열쇠'예요.)
-//  4) 전체 목록 훑어보기(list)는 막는다. 모임 아이디를 아는 사람만 그 모임 참여자를 볼 수 있다.
+//  1) 결과 카드(profiles, 모임 참여자 목록)는 아이디를 아는 사람이면 누구나 읽는다.
+//  2) 원자료(raw: 문항 응답·생년월일·사주 원국)는 주인만 읽고 쓴다.
+//  3) 고치기·지우기는 주인만.
+//  4) 전체 목록 훑어보기(list)는 막는다. 모임 아이디를 아는 사람만 그 모임 참여자를 본다.
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function signedAs(pid) {
-      return request.auth != null
-        && request.auth.token.email == pid + '@gyeol.example.com';
-    }
-    function validId(id) { return id.matches('^[a-z0-9]{12}$'); }
+    function signedIn() { return request.auth != null; }
+    function validId(id) { return id is string && id.matches('^[a-z0-9]{12}$'); }
     function validNick(n) { return n is string && n.size() >= 1 && n.size() <= 12; }
     function validCard(c) { return c is string && c.size() >= 2 && c.size() <= 65536; }
+    function profilePath(pid) { return /databases/$(database)/documents/profiles/$(pid); }
+    // 이미 저장된 프로필 기준으로 pid 의 주인인가
+    function ownsProfile(pid) {
+      return signedIn() && exists(profilePath(pid))
+        && get(profilePath(pid)).data.owner == request.auth.uid;
+    }
+    // 이 요청(배치)이 끝난 뒤 기준으로 pid 의 주인인가
+    function ownsProfileAfter(pid) {
+      return signedIn() && existsAfter(profilePath(pid))
+        && getAfter(profilePath(pid)).data.owner == request.auth.uid;
+    }
 
-    // 모임
+    // 로그인 계정 → 내 결 아이디 (본인만)
+    match /accounts/{uid} {
+      allow get, delete: if signedIn() && request.auth.uid == uid;
+      allow create, update: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['pid'])
+        && validId(request.resource.data.pid)
+        && ownsProfileAfter(request.resource.data.pid);
+    }
+
+    // 결과 카드
+    match /profiles/{pid} {
+      allow get: if true;
+      allow create: if validId(pid) && signedIn()
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.keys().hasOnly(['owner', 'nickname', 'card', 'rooms', 'createdAt', 'updatedAt'])
+        && validNick(request.resource.data.nickname)
+        && validCard(request.resource.data.card)
+        && request.resource.data.rooms is list && request.resource.data.rooms.size() == 0
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+      allow update: if signedIn()
+        && resource.data.owner == request.auth.uid
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.keys().hasOnly(['owner', 'nickname', 'card', 'rooms', 'createdAt', 'updatedAt'])
+        && validNick(request.resource.data.nickname)
+        && validCard(request.resource.data.card)
+        && request.resource.data.rooms is list && request.resource.data.rooms.size() <= 50
+        && request.resource.data.updatedAt is timestamp;
+      allow delete: if signedIn() && resource.data.owner == request.auth.uid;
+    }
+
+    // 원자료 (주인만)
+    match /raw/{pid} {
+      allow get: if ownsProfile(pid);
+      allow create, update: if ownsProfileAfter(pid)
+        && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 131072
+        && request.resource.data.updatedAt is timestamp;
+      allow delete: if ownsProfile(pid);
+    }
+
+    // 모임 (만들기는 로그인 없이도 — 검사 전에 모임부터 만들 수 있게)
     match /rooms/{rid} {
       allow get: if true;
       allow create: if validId(rid)
@@ -27,43 +79,28 @@ service cloud.firestore {
         && request.resource.data.name.size() >= 1
         && request.resource.data.name.size() <= 30
         && request.resource.data.createdAt is timestamp;
-      // 모임 이름 고치기·모임 지우기는 막아 둔다(관리자는 파이어베이스 화면에서 직접)
+      // 모임 이름 고치기·모임 지우기는 막아 둔다(파이어베이스 화면에서 직접)
 
       // 모임 참여자 (결과 카드 사본)
       match /members/{pid} {
         allow get, list: if true;
-        allow create, update: if signedAs(pid)
+        // 참여: 내 결로만, 모임이 있어야 하고, 같은 배치 뒤 내 프로필 rooms 에 이 모임이 들어 있어야 한다
+        allow create: if validId(pid) && ownsProfile(pid)
           && exists(/databases/$(database)/documents/rooms/$(rid))
+          && getAfter(profilePath(pid)).data.rooms.hasAny([rid])
           && request.resource.data.keys().hasOnly(['nickname', 'card', 'joinedAt'])
           && validNick(request.resource.data.nickname)
           && validCard(request.resource.data.card)
           && request.resource.data.joinedAt is timestamp;
-        allow delete: if signedAs(pid);
+        // 사본 고치기 (모임 문서가 콘솔에서 지워졌어도 내 사본은 고칠 수 있게 — 안 그러면 내 결 고치기가 통째로 막힘)
+        allow update: if ownsProfile(pid)
+          && getAfter(profilePath(pid)).data.rooms.hasAny([rid])
+          && request.resource.data.keys().hasOnly(['nickname', 'card', 'joinedAt'])
+          && validNick(request.resource.data.nickname)
+          && validCard(request.resource.data.card)
+          && request.resource.data.joinedAt is timestamp;
+        allow delete: if ownsProfile(pid);
       }
-    }
-
-    // 결과 카드
-    match /profiles/{pid} {
-      allow get: if true;
-      allow create, update: if validId(pid) && signedAs(pid)
-        && request.resource.data.keys().hasOnly(['nickname', 'card', 'rooms', 'createdAt', 'updatedAt'])
-        && validNick(request.resource.data.nickname)
-        && validCard(request.resource.data.card)
-        && request.resource.data.rooms is list
-        && request.resource.data.rooms.size() <= 50
-        && request.resource.data.createdAt is timestamp
-        && request.resource.data.updatedAt is timestamp;
-      allow delete: if signedAs(pid);
-    }
-
-    // 원자료 (본인만)
-    match /raw/{pid} {
-      allow get, delete: if signedAs(pid);
-      allow create, update: if signedAs(pid)
-        && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
-        && request.resource.data.data is string
-        && request.resource.data.data.size() <= 131072
-        && request.resource.data.updatedAt is timestamp;
     }
   }
 }

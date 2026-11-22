@@ -506,3 +506,86 @@ select.field {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .draw path { stroke-dashoffset: 0; animation: none; }
 }
+
+/* ---------------------------------------------------------------- 요약 카드 (2차) */
+.cards { display: grid; grid-template-columns: 1fr; gap: 10px; margin: 16px 0 6px; }
+@media (min-width: 560px) { .cards { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 980px) { .cards.cards-3 { grid-template-columns: repeat(3, 1fr); } }
+.card {
+  display: flex; flex-direction: column; gap: 7px; text-align: left; width: 100%;
+  padding: 15px 16px 13px; border: 1px solid var(--line-strong); border-radius: 12px;
+  background: var(--paper); background-image: linear-gradient(135deg, var(--el-soft) 0, transparent 46%);
+  color: inherit; font: inherit; cursor: pointer; position: relative;
+  transition: border-color 0.15s, transform 0.12s;
+  animation: cardin 0.38s ease-out both; animation-delay: var(--d, 0ms);
+}
+@keyframes cardin { from { opacity: 0; transform: translateY(6px); } }
+.card:active { transform: scale(0.99); }
+@media (hover: hover) { .card:hover { border-color: var(--ink); } }
+.card-head { display: flex; align-items: center; gap: 8px; }
+.card-emoji { font-size: 19px; font-family: 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif; }
+.card-title { font-family: var(--serif); font-weight: 700; font-size: 18.5px; line-height: 1.35; }
+.card-lead { font-size: 15px; line-height: 1.6; color: var(--ink); }
+.card-lead strong { font-weight: 700; }
+.card-points { display: flex; flex-wrap: wrap; gap: 6px; }
+.card-pt { font-size: 13px; line-height: 1.3; padding: 5px 9px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); }
+.card-more { font-size: 13px; font-weight: 650; color: var(--accent); margin-top: 2px; }
+.card-more::after { content: ' ›'; }
+.card-wide { grid-column: 1 / -1; }
+
+.block-title { font-family: var(--serif); font-size: 21px; margin: 28px 0 4px; display: flex; gap: 8px; align-items: baseline; }
+.block-sub { color: var(--ink-2); font-size: 14.5px; margin: 0 0 4px; }
+.panel { border: 1px solid var(--line); border-radius: 12px; padding: 4px 14px 10px; margin: 12px 0; background: var(--paper); }
+.panel .b-meter .meter { margin: 10px 0 12px; }
+.panel-foot { display: flex; justify-content: flex-end; }
+.link-more { background: none; border: 0; padding: 6px 2px; font-size: 13.5px; font-weight: 650; color: var(--accent); cursor: pointer; }
+.link-more::after { content: ' ›'; }
+
+/* 세부 시트 안 보고서 */
+.sheet .report .sec:first-child { padding-top: 6px; }
+.sheet .sec-title { font-size: 21px; }
+.sheet-detail { max-width: 640px; }
+@media (min-width: 720px) { .sheet { max-width: 680px; border-radius: 18px; max-height: 88vh; } }
+
+/* 종합 결과 */
+.b-synth { margin: 12px 0; display: grid; gap: 8px; }
+.b-synth .legend { margin-bottom: 4px; }
+.vt { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+.vt-test { background: var(--ink); }
+.vt-type { background: transparent; border: 2.5px solid var(--ink); }
+.vt-saju { background: var(--el); transform: rotate(45deg); border-radius: 2px; }
+.vt-off { opacity: 0.28; }
+.synth { border: 1px solid var(--line); border-radius: 10px; background: var(--paper); padding: 0 14px; }
+.synth[open] { border-color: var(--line-strong); padding-bottom: 10px; }
+.synth-head { list-style: none; display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: 'e l v' 'e s v'; align-items: center; column-gap: 10px; padding: 11px 0; cursor: pointer; }
+.synth-head::-webkit-details-marker { display: none; }
+.synth-emoji { grid-area: e; font-size: 18px; }
+.synth-label { grid-area: l; font-weight: 700; font-size: 15px; }
+.synth-side { grid-area: s; font-size: 13.5px; color: var(--accent); font-weight: 650; }
+.synth-votes { grid-area: v; white-space: nowrap; }
+.synth-text { font-size: 15px; line-height: 1.75; margin: 2px 0 6px; }
+.synth-minor { font-size: 14px; line-height: 1.7; color: var(--ink-2); background: var(--paper-2); border-radius: 8px; padding: 8px 10px; margin: 0; }
+.synth-minor-tag { display: inline-block; font-size: 12px; font-weight: 700; color: var(--ink); margin-right: 6px; }
+
+/* 탭이 많을 때 가로로 넘기기 */
+.tabs-scroll { overflow-x: auto; scrollbar-width: none; }
+.tabs-scroll::-webkit-scrollbar { display: none; }
+.tabs-scroll .tab { flex: 1 0 auto; white-space: nowrap; font-size: 14.5px; padding: 0 12px; }
+
+/* 불러오기 */
+.or-line { display: flex; align-items: center; gap: 10px; color: var(--ink-3); font-size: 13px; margin: 6px 0; }
+.or-line::before, .or-line::after { content: ''; flex: 1; height: 1px; background: var(--line-strong); }
+.pw-row { position: relative; }
+.pw-toggle { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: 0; font-size: 13px; color: var(--ink-2); padding: 6px; }
+.spread-dot { width: auto; min-width: 25px; height: 23px; padding: 0 6px; border-radius: 999px; font-size: 11.5px; letter-spacing: -0.02em; white-space: nowrap; }
+
+/* 모임 총평 */
+.room-group { margin: 26px 0 10px; }
+.group-headline { font-family: var(--serif); font-size: 21px; line-height: 1.55; margin: 6px 0 8px; }
+.group-lead { font-size: 15.5px; color: var(--ink-2); line-height: 1.75; margin: 0 0 6px; }
+
+/* 문단 모양 고르게 */
+.b-p, .b-lead, .intro, .card-lead, .synth-text, .group-lead { text-wrap: pretty; }
+.b-p { font-size: 16px; line-height: 1.8; margin: 0 0 0.85em; }
+.sheet .b-p, .sheet .b-list li { font-size: 15.5px; }
+.b-list li .li-title { display: block; margin-bottom: 1px; }

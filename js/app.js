@@ -8,7 +8,9 @@ import { REGIONS, computeSaju, toPublicSaju, sajuPillarsBlock } from './saju.js'
 import { buildCard, DIMS } from './integrate.js';
 import { gyeolName, selfReport } from './reportSelf.js';
 import { MODES, pairSummary, pairReport } from './reportPair.js';
-import { h, rich, renderSections, renderBlock } from './render.js';
+import { yearPreview } from './preview2027.js';
+import { groupReport } from './reportGroup.js';
+import { h, rich, renderSections, renderBlock, renderCards, compactSection, autoSummary } from './render.js';
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
 import { saveCardImage, savePairImage } from './shareImage.js';
 import { josa } from './util/text.js';
@@ -18,6 +20,14 @@ const $nav = document.getElementById('topnav');
 const PROG_KEY = 'gyeol.progress';
 const MODE_KEY = 'gyeol.pairMode';
 const PRIVATE_NOTE = '나만 보는 결과예요. 내 화면에서 바로 계산하고 어디에도 저장하지 않아요. 상대에게 알림도 가지 않아요.';
+const PREFILL_KEY = 'gyeol.loginPrefill';
+/** 사람 이름 + 님 */
+const nim = (n) => `${String(n || '').trim()} 님`;
+const pad2 = (n) => String(n).padStart(2, '0');
+/** 생년월일 → 불러오기용 열쇠 'YYYY-MM-DD' (양력·음력 구분 없이 입력한 그대로) */
+const birthKeyOf = (b) => (b && b.year && b.month && b.day ? `${b.year}-${pad2(b.month)}-${pad2(b.day)}` : '');
+function ssGet(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } }
+function ssSet(k, v) { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* 무시 */ } }
 
 // ====================================================================== 공용 도구
 /** 자식 갈아 끼우기 (null·false는 건너뜀, 배열은 펼침) */
@@ -57,7 +67,7 @@ function nameOf(card) {
   if (nameCache.has(key)) return nameCache.get(key);
   let n;
   try { n = gyeolName(card); } catch (e) { console.warn('결 이름을 만들지 못했어요', e); }
-  if (!n || !n.full) n = { adj: '', noun: '', full: `${(card && card.nickname) || ''}의 결`, element: null, emoji: '' };
+  if (!n || !n.full) n = { adj: '', noun: '', full: `${nim((card && card.nickname) || '')}의 결`, element: null, emoji: '' };
   nameCache.set(key, n);
   return n;
 }
@@ -124,7 +134,7 @@ async function shareLink(url, { title = '결', text = '' } = {}) {
     }
   }
   if (await copyText(url)) {
-    toast('링크를 복사했어요. 단톡방에 붙여 넣어 보세요.');
+    toast('링크를 복사했어요. 보내고 싶은 곳에 붙여 넣어 보세요.');
     return 'copied';
   }
   showManualCopy(url);
@@ -136,7 +146,7 @@ function setNav() {
   const m = store.me();
   put($nav, 
     m ? h('a', { href: `#/p/${m.id}`, class: 'nav-link', text: '내 결' }) : h('a', { href: '#/start', class: 'nav-link', text: '검사하기' }),
-    h('a', { href: '#/key', class: 'nav-link', text: '내 열쇠' }));
+    m ? h('a', { href: '#/me', class: 'nav-link', text: '내 정보' }) : h('a', { href: '#/login', class: 'nav-link', text: '불러오기' }));
 }
 
 function page(cls, ...kids) {
@@ -212,6 +222,30 @@ function modePicker({ initial, onGo, goLabel = '결과 보기' }) {
   return h('div', { class: 'picker' }, h('p', { class: 'picker-q', text: '둘은 어떤 사이예요?' }), list, goBtn);
 }
 
+/** 카드를 눌렀을 때 세부 내용을 시트로 */
+function openDetail(section, opts = {}) {
+  const secs = Array.isArray(section) ? section : [section];
+  const first = secs[0] || {};
+  return openSheet(first.title || '자세히', h('div', { class: 'sheet-detail', style: opts.style || null }, renderSections(secs, opts)));
+}
+
+/** 섹션 묶음 → 요약 카드 격자 (누르면 세부) */
+function cardsOf(sections, opts = {}) {
+  return renderCards(sections, (s) => openDetail(s.__full || s, opts), opts);
+}
+
+/** 결 지도처럼 막대가 중심인 섹션은 짧게 펼쳐 두고, 한 줄 풀이는 시트로 */
+function mapPanel(section, opts = {}) {
+  if (!section) return null;
+  return h('div', { class: 'panel', style: opts.style || null },
+    h('h2', { class: 'block-title' },
+      section.emoji ? h('span', { class: 'sec-emoji', 'aria-hidden': 'true', text: section.emoji }) : null,
+      h('span', { text: section.title || '' })),
+    section.subtitle ? h('p', { class: 'block-sub' }, rich(section.subtitle)) : null,
+    renderSections([compactSection(section)], opts).querySelector('.b-meter') || null,
+    h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'link-more', text: opts.moreLabel || '한 줄 풀이 보기', onclick: () => openDetail(section, opts) })));
+}
+
 function privateNote(cls = '') {
   return h('p', { class: `private-note ${cls}` }, h('span', { class: 'lock', 'aria-hidden': 'true' }), h('span', { text: PRIVATE_NOTE }));
 }
@@ -256,8 +290,9 @@ async function route() {
     else if (a === 'p' && b) await viewProfile(ctx, b);
     else if (a === 'pair' && b && c) await viewPair(ctx, b, c);
     else if (a === 'me' && b === 'raw') await viewRaw(ctx);
-    else if (a === 'key') await viewKey(ctx);
-    else if (a === 'restore' && b) await viewRestore(ctx, b);
+    else if (a === 'me' || a === 'key') await viewMe(ctx);
+    else if (a === 'login') await viewLogin(ctx);
+    else if (a === 'restore') emptyState('복구 링크는 이제 쓰지 않아요', '이름·생년월일·비밀번호로 내 결을 불러올 수 있어요.', [linkBtn('불러오기', '#/login')]);
     else emptyState('길을 잃었어요', '주소가 조금 달라진 것 같아요. 처음 화면에서 다시 시작해 볼까요?', [linkBtn('처음으로', '#/')]);
   } catch (e) {
     if (!ctx.alive()) return;
@@ -292,7 +327,7 @@ async function viewHome(ctx) {
   const roomsBox = h('div', { class: 'home-rooms' });
   const actions = mine
     ? [linkBtn('내 결 보기', `#/p/${m.id}`), linkBtn('우리 모임 만들기', '#/new-room', 'btn-line')]
-    : [linkBtn('내 결 알아보기', '#/start'), linkBtn('우리 모임 만들기', '#/new-room', 'btn-line')];
+    : [linkBtn('내 결 알아보기', '#/start'), linkBtn('이미 해 봤어요 · 불러오기', '#/login', 'btn-line'), linkBtn('우리 모임 만들기', '#/new-room', 'btn-line')];
 
   page('page-home',
     h('section', { class: 'home-hero' },
@@ -300,7 +335,7 @@ async function viewHome(ctx) {
       h('div', { class: 'home-hero-text wrap' },
         h('h1', { class: 'home-title' }, h('span', { class: 'home-mark', text: '결' })),
         h('p', { class: 'home-lead', text: '나무에도 물에도 결이 있듯, 사람에게도 저마다의 결이 있어요.' }),
-        mine ? h('p', { class: 'home-hello' }, `${josa(mine.nickname, '은')} `, h('strong', { text: nameOf(mine.card).full }), `${josa(nameOf(mine.card).full, '이에요').slice(nameOf(mine.card).full.length)}.`) : null)),
+        mine ? h('p', { class: 'home-hello' }, `${josa(nim(mine.nickname), '은')} `, h('strong', { text: nameOf(mine.card).full }), `${josa(nameOf(mine.card).full, '이에요').slice(nameOf(mine.card).full.length)}.`) : null)),
     h('div', { class: 'wrap home-body' },
       h('div', { class: 'btn-col' }, actions),
       h('p', { class: 'home-desc', text: `성격검사, 16유형 성향, 사주를 한 번에 읽어서 나만의 결 무늬와 이름을 지어 드려요. ${ITEMS.length}문항, 7분쯤 걸려요. 아는 사람들끼리 모이면 서로의 결이 어떻게 엮이는지도 보여요.` }),
@@ -312,9 +347,10 @@ async function viewHome(ctx) {
           h('div', { class: 'sample-art', 'aria-hidden': 'true', svg: drawThumb(s, { dark: isDark() }) }),
           h('figcaption', { text: s.caption }))))),
       h('ul', { class: 'home-points' },
-        h('li', null, h('strong', { text: '세 개의 거울' }), h('span', { text: '성격 5요인, 16유형 성향, 사주가 같은 곳을 가리키는지 비교해 드려요.' })),
-        h('li', null, h('strong', { text: '관계 유형 분석' }), h('span', { text: '연인, 가족, 친구, 직장 동료, 선후배마다 부딪히는 장면이 달라요.' })),
-        h('li', null, h('strong', { text: '원자료는 나만' }), h('span', { text: '응답과 생년월일은 열쇠를 가진 나만 봐요. 남들에게는 결과 카드만 보여요.' }))),
+        h('li', null, h('strong', { text: '종합 결과' }), h('span', { text: '성격 5요인, 16유형 성향, 사주를 겹쳐 보고 많이 가리키는 쪽으로 풀어 드려요. 다른 쪽은 소수 의견으로 알려 드려요.' })),
+        h('li', null, h('strong', { text: '2027년 미리보기' }), h('span', { text: '내년의 기운과 내 성격을 엮어 해 볼 것, 조심할 것, 보강할 것을 짚어 드려요.' })),
+        h('li', null, h('strong', { text: '관계 유형 분석' }), h('span', { text: '연인, 가족, 친구, 직장 동료, 선후배마다 부딪히는 장면이 달라요. 결과는 나만 봐요.' })),
+        h('li', null, h('strong', { text: '원자료는 나만' }), h('span', { text: '응답과 생년월일은 비밀번호를 아는 나만 봐요. 남들에게는 이름과 결과만 보여요.' }))),
       h('p', { class: 'fine', text: '결은 재미로 읽는 자기 이해 놀이예요. 진단이나 상담을 대신하지 않아요.' })));
 
   if (m) {
@@ -344,10 +380,10 @@ async function viewNewRoom() {
       form.hidden = true;
       put(out, 
         h('h2', { class: 'big-serif', text: room.name }),
-        h('p', { text: '모임이 생겼어요. 아래 링크를 단톡방에 보내면 사람들이 검사하고 바로 모여요.' }),
+        h('p', { text: '모임이 생겼어요. 아래 링크를 함께할 사람들에게 보내면 검사하고 바로 모여요.' }),
         h('div', { class: 'link-box' }, h('span', { class: 'link-text', text: url })),
         h('div', { class: 'btn-col' },
-          btn('링크 복사해서 단톡방에 보내기', () => shareLink(url, { title: `${room.name} | 결`, text: `${room.name} 사람들의 결을 모아 봐요` })),
+          btn('링크 복사해서 보내기', () => shareLink(url, { title: `${room.name} | 결`, text: `${room.name} 사람들의 결을 모아 봐요` })),
           linkBtn('모임으로 가기', `#/r/${room.id}`, 'btn-line')),
         h('p', { class: 'fine', text: '링크를 가진 사람은 누구나 참여할 수 있어요. 아는 사람들 방에만 보내 주세요.' }));
     } catch (e) {
@@ -360,7 +396,7 @@ async function viewNewRoom() {
     h('label', { class: 'label', for: 'room-name', text: '모임 이름' }), input, err, make);
   page('page-newroom wrap',
     h('h1', { class: 'page-title', text: '우리 모임 만들기' }),
-    h('p', { class: 'muted', text: '단톡방 이름처럼 편하게 지어 주세요. 모임에 들어온 사람들끼리 서로의 결을 보고, 궁금한 사람과는 관계 유형을 분석해 볼 수 있어요.' }),
+    h('p', { class: 'muted', text: '모임 이름은 편하게 지어 주세요. 모임에 들어온 사람들끼리 서로의 결을 보고, 궁금한 사람과는 관계 유형을 분석해 볼 수 있어요.' }),
     form, out);
   input.focus();
 }
@@ -394,19 +430,20 @@ async function viewRoom(ctx, roomId) {
   if (!m) {
     joinBox = h('div', { class: 'join' },
       linkBtn('검사하고 참여하기', `#/start?room=${encodeURIComponent(room.id)}`),
-      h('p', { class: 'fine', text: '참여하면 이 모임 사람들에게 내 결과 카드가 보여요. 생년월일과 응답은 나만 봐요.' }));
+      linkBtn('이미 해 봤어요 · 불러와서 참여하기', `#/login?room=${encodeURIComponent(room.id)}`, 'btn-line'),
+      h('p', { class: 'fine', text: '참여하면 이 모임 사람들에게 내 이름과 결과가 보여요. 생년월일과 응답은 나만 봐요. 혼자 해 둔 결과가 있으면 이름·생년월일·비밀번호로 불러와서 바로 올릴 수 있어요.' }));
   } else if (!meIn) {
     const joinBtn = btn('내 결 올리기', async () => {
       joinBtn.disabled = true;
       try {
         const ok = await store.joinRoom(room.id);
-        if (!ok) throw new Error('참여하지 못했어요. 내 열쇠를 확인해 주세요.');
+        if (!ok) throw new Error('참여하지 못했어요. 내 정보에서 다시 불러온 뒤 눌러 주세요.');
         toast('모임에 내 결을 올렸어요');
         route();
       } catch (e) { toast(e.message || '참여하지 못했어요'); joinBtn.disabled = false; }
     });
     joinBox = h('div', { class: 'join' }, joinBtn,
-      h('p', { class: 'fine', text: '이 모임 사람들에게 내 결과 카드가 보여요. 생년월일과 응답은 나만 봐요. 누가 봐도 알림은 가지 않아요.' }));
+      h('p', { class: 'fine', text: '이 모임 사람들에게 내 이름과 결과가 보여요. 생년월일과 응답은 나만 봐요. 누가 봐도 알림은 가지 않아요.' }));
   } else {
     joinBox = h('div', { class: 'join join-in' },
       btn('초대 링크 보내기', () => shareLink(url, { title: `${room.name} | 결`, text: `${room.name} 사람들의 결을 모아 봐요` })),
@@ -430,13 +467,13 @@ async function viewRoom(ctx, roomId) {
       h('div', { class: 'sheet-head' },
         h('span', { class: 'pchip-art', 'aria-hidden': 'true', style: accentStyle(x.card), svg: thumbFor(x.card) }),
         h('span', { class: 'pchip-art', 'aria-hidden': 'true', style: accentStyle(y.card), svg: thumbFor(y.card) }),
-        h('strong', { class: 'sheet-name', text: `${josa(x.nick, '과')} ${y.nick}` })),
+        h('strong', { class: 'sheet-name', text: `${josa(nim(x.nick), '과')} ${nim(y.nick)}` })),
       modePicker({ initial: lsGet(MODE_KEY), onGo: (mode) => { lsSet(MODE_KEY, mode); go(`/pair/${x.id}/${y.id}?mode=${mode}`); } }),
       privateNote('small'));
   };
   const openMember = (c) => {
     if (m && c.id === m.id) { go(`/p/${c.id}`); return; }
-    openSheet(`${josa(c.nick, '의')} 결`,
+    openSheet(`${josa(nim(c.nick), '의')} 결`,
       h('div', { class: 'sheet-head', style: accentStyle(c.card) },
         h('span', { class: 'pchip-art', 'aria-hidden': 'true', svg: thumbFor(c.card) }),
         h('span', { class: 'sheet-who' }, h('strong', { class: 'sheet-name', text: nameOf(c.card).full }), h('span', { class: 'muted small', text: c.nick }))),
@@ -444,17 +481,24 @@ async function viewRoom(ctx, roomId) {
         ? modePicker({ initial: lsGet(MODE_KEY), goLabel: '관계 결과 보기', onGo: (mode) => { lsSet(MODE_KEY, mode); go(`/pair/${m.id}/${c.id}?mode=${mode}`); } })
         : h('div', { class: 'btn-col' },
             linkBtn('나도 검사하고 관계 유형 분석해보기', `#/start?with=${encodeURIComponent(c.id)}`),
-            h('p', { class: 'fine', text: '검사가 끝나면 관계 유형을 골라 둘의 결을 바로 볼 수 있어요.' })),
+            linkBtn('이미 해 봤어요 · 불러오기', `#/login?with=${encodeURIComponent(c.id)}&room=${encodeURIComponent(room.id)}`, 'btn-line'),
+            h('p', { class: 'fine', text: '내 결이 있어야 관계 유형을 골라 둘의 결을 볼 수 있어요.' })),
       m ? privateNote('small') : null,
-      h('a', { class: 'btn btn-line sheet-more', href: `#/p/${c.id}`, text: `${josa(c.nick, '의')} 결 전체 보기` }));
+      h('a', { class: 'btn btn-line sheet-more', href: `#/p/${c.id}`, text: `${josa(nim(c.nick), '의')} 결 전체 보기` }));
+  };
+  const HL_REASON = {
+    '나와 가장 잘 통하는 사람': '나와 결이 가장 잘 맞물리는 사람이에요',
+    '닮은꼴 콤비': '여섯 갈래 중 닮은 곳이 가장 많은 둘이에요',
+    '환상의 보완 콤비': '서로의 빈칸을 가장 잘 채워 주는 둘이에요',
+    '불꽃 콤비': '차이가 커서 만나면 불꽃이 튀는 둘이에요',
+    '우리 둘의 결': '둘의 결이 어떻게 엮이는지 볼 수 있어요',
   };
   const hlCard = (kind, p, names) => p && h('button', { type: 'button', class: 'hl', onclick: () => openPairSheet(p.a, p.b, kind) },
     h('div', { class: 'hl-art', 'aria-hidden': 'true', svg: drawPair(p.a.card, p.b.card, { width: 360, height: 260, detail: 0.45, strokeScale: 1.8, dark: isDark(), elementA: nameOf(p.a.card).element || undefined, elementB: nameOf(p.b.card).element || undefined }) }),
     h('div', { class: 'hl-body' },
       h('span', { class: 'hl-kind', text: kind }),
-      h('strong', { class: 'hl-names', text: names || `${josa(p.a.nick, '과')} ${p.b.nick}` }),
-      p.s.chem ? h('span', { class: 'hl-chem', text: [p.s.chem.emoji, p.s.chem.name].filter(Boolean).join(' ') }) : null,
-      p.s.chem && p.s.chem.short ? h('p', { class: 'hl-note', text: p.s.chem.short }) : null));
+      h('strong', { class: 'hl-names', text: names || `${josa(nim(p.a.nick), '과')} ${nim(p.b.nick)}` }),
+      h('p', { class: 'hl-note', text: HL_REASON[kind] || '' })));
 
   let mapBox = null;
   if (pairs.length >= 1) {
@@ -470,7 +514,7 @@ async function viewRoom(ctx, roomId) {
       if (best) {
         const other = best.a.id === m.id ? best.b : best.a;
         const meCard = best.a.id === m.id ? best.a : best.b;
-        hls.push(hlCard('나와 가장 잘 통하는 사람', { a: meCard, b: other, s: best.s, k: best.k }, other.nick));
+        hls.push(hlCard('나와 가장 잘 통하는 사람', { a: meCard, b: other, s: best.s, k: best.k }, nim(other.nick)));
       }
     }
     if (pairs.length >= 2) {
@@ -483,6 +527,22 @@ async function viewRoom(ctx, roomId) {
     mapBox = h('section', { class: 'room-map' },
       h('h2', { class: 'sec-title', text: '우리 모임 결 지도' }),
       h('div', { class: 'hl-grid' }, hls.filter(Boolean)));
+  }
+
+  // 모임 총평
+  let groupBox = null;
+  if (cards.length >= 2) {
+    let G = null;
+    try { G = groupReport(cards.map((c) => ({ id: c.id, nickname: c.nick, card: c.card }))); } catch (e) { console.warn('모임 총평을 만들지 못했어요', e); }
+    if (G && (G.sections || []).length) {
+      const gs = G.summary || autoSummary(G.sections[0]);
+      groupBox = h('section', { class: 'room-group' },
+        h('h2', { class: 'sec-title', text: G.title || '우리 모임 총평' }),
+        G.headline ? h('p', { class: 'group-headline' }, rich(G.headline)) : null,
+        gs && gs.lead && gs.lead !== G.headline ? h('p', { class: 'group-lead' }, rich(gs.lead)) : null,
+        G.tags && G.tags.length ? renderBlock({ type: 'tags', items: G.tags }) : null,
+        cardsOf(G.sections, { cls: 'cards-3' }));
+    }
   }
 
   // 모임 안 분포
@@ -498,7 +558,7 @@ async function viewRoom(ctx, roomId) {
           cards.map((c, i) => h('span', {
             class: `spread-dot${m && c.id === m.id ? ' is-me' : ''}`,
             style: { left: `${Math.max(0, Math.min(100, Number(c.card.dims && c.card.dims[d.id]) || 50))}%`, top: `${[50, 18, 82][i % 3]}%`, ...accentStyle(c.card) },
-            title: c.nick, text: [...String(c.nick)][0] || '?',
+            title: nim(c.nick), text: [...String(c.nick)].slice(-2).join('') || '?',
           }))),
         h('div', { class: 'meter-ends' }, h('span', { text: d.left }), h('span', { text: d.right })))));
   }
@@ -506,7 +566,7 @@ async function viewRoom(ctx, roomId) {
   // 참여자 카드
   const grid = h('ul', { class: 'mgrid' }, cards.map((c) => {
     const isMe = m && c.id === m.id;
-    return h('li', null, h('button', { type: 'button', class: 'mcard', onclick: () => openMember(c), style: accentStyle(c.card), 'aria-label': `${c.nick}, ${nameOf(c.card).full}` },
+    return h('li', null, h('button', { type: 'button', class: 'mcard', onclick: () => openMember(c), style: accentStyle(c.card), 'aria-label': `${nim(c.nick)}, ${nameOf(c.card).full}` },
       h('div', { class: 'mcard-art', 'aria-hidden': 'true', svg: thumbFor(c.card) }),
       h('div', { class: 'mcard-body' },
         h('span', { class: 'mcard-name', text: nameOf(c.card).full }),
@@ -524,7 +584,8 @@ async function viewRoom(ctx, roomId) {
       h('p', { class: 'muted', text: cards.length ? `${cards.length}명의 결이 모였어요` : '아직 아무도 결을 올리지 않았어요' }),
       joinBox),
     h('div', { class: 'wrap-wide' },
-      cards.length === 1 ? h('p', { class: 'callout-lite', text: '아직 한 명뿐이에요. 단톡방에 링크를 보내면 결 지도가 그려져요.' }) : null,
+      cards.length === 1 ? h('p', { class: 'callout-lite', text: '아직 한 명뿐이에요. 링크를 보내 사람들이 모이면 모임 총평과 결 지도가 그려져요.' }) : null,
+      groupBox,
       mapBox,
       cards.length ? h('section', { class: 'room-members' }, h('h2', { class: 'sec-title', text: '모인 결' }), grid) : null,
       spread,
@@ -543,7 +604,7 @@ async function viewStart(ctx) {
   document.title = '내 결 알아보기 | 결';
   const incomingRoom = ctx.query.get('room');
   const incomingWith = ctx.query.get('with');
-  const fresh = () => ({ v: 1, step: 'name', nickname: '', birth: null, skipSaju: false, answers: {}, idx: 0, room: null, with: null, startedAt: new Date().toISOString() });
+  const fresh = () => ({ v: 1, step: 'name', nickname: '', birth: null, answers: {}, idx: 0, room: null, with: null, startedAt: new Date().toISOString() });
   let p = loadProg();
   const m = store.me();
   let myNick = '';
@@ -558,7 +619,7 @@ async function viewStart(ctx) {
     if (answeredCount(p) > 0) {
       page('page-start wrap',
         h('h1', { class: 'page-title', text: '이어서 할까요?' }),
-        h('p', { text: `${p.nickname ? josa(p.nickname, '의') + ' ' : ''}결을 ${ITEMS.length}올 중 ${answeredCount(p)}올까지 짜 두었어요.` }),
+        h('p', { text: `${p.nickname ? josa(nim(p.nickname), '의') + ' ' : ''}결을 ${ITEMS.length}올 중 ${answeredCount(p)}올까지 짜 두었어요.` }),
         h('div', { class: 'btn-col' },
           btn('이어서 하기', () => runFlow(ctx, p, myNick)),
           btn('처음부터 다시', () => { const n = fresh(); n.room = p.room; n.with = p.with; n.nickname = p.nickname; clearProg(); runFlow(ctx, n, myNick); }, 'btn-line')));
@@ -574,6 +635,7 @@ async function viewStart(ctx) {
 }
 
 function runFlow(ctx, p, myNick) {
+  let pw = '';   // 비밀번호는 저장하지 않고 이 화면 흐름 안에서만 들고 있는다
   const stage = h('div', { class: 'stage' });
   page('page-start', stage);
   const steps = { name: stepName, birth: stepBirth, q: stepQuestions };
@@ -585,24 +647,43 @@ function runFlow(ctx, p, myNick) {
   };
 
   function stepName() {
-    const input = h('input', { class: 'field field-big', id: 'nick', maxlength: '12', value: p.nickname || '', placeholder: '예: 지혜, 민준, 서연', autocomplete: 'off', enterkeyhint: 'next' });
+    const input = h('input', { class: 'field field-big', id: 'nick', maxlength: '12', value: p.nickname || '', placeholder: '예: 최항석', autocomplete: 'name', enterkeyhint: 'next' });
+    const pwInput = h('input', { class: 'field', id: 'pw', type: 'password', minlength: '4', maxlength: '40', value: pw || '', placeholder: '4자 이상', autocomplete: 'new-password', enterkeyhint: 'next' });
+    const pwToggle = h('button', { type: 'button', class: 'pw-toggle', text: '보기', onclick: () => { const on = pwInput.type === 'password'; pwInput.type = on ? 'text' : 'password'; pwToggle.textContent = on ? '숨기기' : '보기'; } });
     const err = h('p', { class: 'err', role: 'alert' });
     const go2 = btn('다음', () => {
       const v = input.value.trim();
-      if (!v) { err.textContent = '한 글자 이상 적어 주세요.'; input.focus(); return; }
+      if (!v) { err.textContent = '이름을 적어 주세요.'; input.focus(); return; }
       if ([...v].length > 12) { err.textContent = '12자까지만 돼요.'; return; }
+      if (!myNick) {
+        const w = pwInput.value;
+        if ([...w].length < 4) { err.textContent = '비밀번호는 4자 이상으로 정해 주세요.'; pwInput.focus(); return; }
+        pw = w;
+      }
       p.nickname = v;
       next('birth');
     });
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') go2.click(); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') (myNick ? go2.click() : pwInput.focus()); });
+    pwInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') go2.click(); });
+    const q = new URLSearchParams();
+    if (p.room) q.set('room', p.room);
+    if (p.with) q.set('with', p.with);
+    const loginHref = `#/login${q.toString() ? `?${q}` : ''}`;
     put(stage, h('div', { class: 'wrap step' },
       h('p', { class: 'step-count', text: '1 / 3' }),
-      h('h1', { class: 'page-title', text: '뭐라고 불러 드릴까요?' }),
-      h('p', { class: 'muted', text: '모임 사람들에게 보이는 이름이에요. 단톡방에서 부르는 이름이면 제일 좋아요.' }),
-      h('label', { class: 'sr-only', for: 'nick', text: '닉네임' }),
-      input, err,
-      myNick ? h('p', { class: 'callout-lite small' }, `이 기기에는 이미 ${josa(myNick, '의')} 결이 있어요. 다시 검사하면 새 결과로 바뀌고 링크와 모임은 그대로예요. 다른 사람이라면 `, h('a', { href: '#/key', text: '내 열쇠' }), '에서 사람을 바꿔 주세요.') : null,
-      h('div', { class: 'btn-col' }, go2)));
+      h('h1', { class: 'page-title', text: '이름을 알려 주세요' }),
+      h('p', { class: 'muted', text: '사주 풀이에 이름도 함께 읽어요. 모임 사람들에게도 이 이름으로 보이고, 결과에서는 "OOO 님"으로 불러 드려요.' }),
+      h('label', { class: 'label', for: 'nick', text: '이름' }),
+      input,
+      myNick ? null : h('div', { class: 'form' },
+        h('label', { class: 'label', for: 'pw', text: '비밀번호' }),
+        h('div', { class: 'pw-row' }, pwInput, pwToggle),
+        h('p', { class: 'hint', text: '다른 기기나 카톡 안 브라우저, 새 모임에서 내 결을 불러올 때 써요. 이름·생년월일·비밀번호로 불러와요.' })),
+      err,
+      myNick ? h('p', { class: 'callout-lite small' }, `지금 이 기기는 ${josa(nim(myNick), '의')} 결을 들고 있어요. 다시 검사하면 새 결과로 바뀌고 링크와 모임은 그대로예요. 다른 사람이라면 `, h('a', { href: '#/me', text: '내 정보' }), '에서 바꿔 주세요.') : null,
+      h('div', { class: 'btn-col' }, go2),
+      myNick ? null : h('div', { class: 'or-line', text: '또는' }),
+      myNick ? null : linkBtn('이미 해 봤어요 · 불러오기', loginHref, 'btn-line')));
     input.focus();
   }
 
@@ -674,15 +755,13 @@ function runFlow(ctx, p, myNick) {
         return;
       }
       p.birth = birth;
-      p.skipSaju = false;
       next('q');
     });
-    const skip = h('button', { type: 'button', class: 'btn btn-text', text: '사주 없이 진행하기', onclick: () => { p.birth = null; p.skipSaju = true; next('q'); } });
 
     put(stage, h('div', { class: 'wrap step' },
       h('p', { class: 'step-count', text: '2 / 3' }),
       h('h1', { class: 'page-title', text: '언제 태어났어요?' }),
-      h('p', { class: 'muted', text: '사주로 읽는 결에 써요. 몰라도 괜찮아요, 건너뛰어도 성격 결과는 그대로 나와요.' }),
+      h('p', { class: 'muted', text: '사주 풀이와 2027년 미리보기에 꼭 필요해요. 태어난 시각을 모르면 \'시간 몰라요\'에 표시해 주세요. 불러올 때도 이 날짜를 써요.' }),
       h('div', { class: 'form' },
         h('div', { class: 'row-between' }, calSeg, leapRow),
         h('div', { class: 'row3' }, ySel, mSel, dSel),
@@ -699,7 +778,7 @@ function runFlow(ctx, p, myNick) {
           h('p', { class: 'hint', text: '대운(10년 단위 흐름)의 방향을 셀 때만 써요.' })),
         h('p', { class: 'privacy' }, h('span', { class: 'lock', 'aria-hidden': 'true' }), '생년월일은 나만 볼 수 있어요. 남들에게는 결과만 보여요.'),
         err,
-        h('div', { class: 'btn-col' }, submit, skip),
+        h('div', { class: 'btn-col' }, submit),
         h('button', { type: 'button', class: 'btn-text small back', text: '이름 다시 쓰기', onclick: () => next('name') }))));
   }
 
@@ -807,21 +886,39 @@ function runFlow(ctx, p, myNick) {
     draw();
   }
 
+  /** 새로고침 등으로 비밀번호를 잃었으면 저장 전에 한 번 더 묻는다 */
+  function askPassword() {
+    return new Promise((resolve) => {
+      const pwInput = h('input', { class: 'field', id: 'pw', type: 'password', minlength: '4', maxlength: '40', placeholder: '4자 이상', autocomplete: 'new-password' });
+      const err = h('p', { class: 'err', role: 'alert' });
+      const ok = btn('결 저장하기', () => {
+        if ([...pwInput.value].length < 4) { err.textContent = '비밀번호는 4자 이상으로 정해 주세요.'; return; }
+        resolve(pwInput.value);
+      });
+      pwInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); });
+      put(stage, h('div', { class: 'wrap step' },
+        h('h1', { class: 'page-title', text: '비밀번호를 정해 주세요' }),
+        h('p', { class: 'muted', text: '응답은 그대로 남아 있어요. 나중에 다른 기기나 모임에서 내 결을 불러올 때 이름·생년월일과 함께 써요.' }),
+        h('div', { class: 'form' }, h('label', { class: 'label', for: 'pw', text: '비밀번호' }), pwInput, err, ok)));
+      pwInput.focus();
+    });
+  }
+
   async function finish() {
     p.step = 'q';
     saveProg(p);
+    if (!p.birth) { next('birth'); return; }
     let card, raw;
     try {
       const scores = scoreAnswers(p.answers);
       let sajuFull = null, sajuPublic = null;
-      if (p.birth && !p.skipSaju) {
-        try {
-          sajuFull = computeSaju(p.birth);
-          sajuPublic = sajuFull ? toPublicSaju(sajuFull) : null;
-        } catch (e) { console.warn('사주 계산 실패', e); toast('사주를 계산하지 못해 성격 결과만 담았어요'); }
-      }
+      try {
+        sajuFull = computeSaju(p.birth);
+        sajuPublic = sajuFull ? toPublicSaju(sajuFull) : null;
+      } catch (e) { console.warn('사주 계산 실패', e); }
+      if (!sajuPublic) { toast('그 생년월일로는 사주를 계산하지 못했어요. 날짜를 다시 골라 주세요.'); next('birth'); return; }
       card = buildCard({ nickname: p.nickname, scores, sajuPublic });
-      raw = { answers: { ...p.answers }, birth: p.birth || null, sajuFull: sajuFull ? JSON.parse(JSON.stringify(sajuFull)) : null, scores, savedAt: new Date().toISOString() };
+      raw = { answers: { ...p.answers }, birth: p.birth, sajuFull: JSON.parse(JSON.stringify(sajuFull)), scores, savedAt: new Date().toISOString() };
     } catch (e) {
       console.error(e);
       put(stage, h('div', { class: 'wrap step' },
@@ -830,27 +927,45 @@ function runFlow(ctx, p, myNick) {
         btn('새로고침', () => location.reload())));
       return;
     }
+    const birthKey = birthKeyOf(p.birth);
+    const before = store.me();
+    if (!before && !pw) {
+      pw = await askPassword();
+      if (!ctx.alive()) return;
+    }
 
-    const lines = ['응답을 한 올씩 고르는 중', p.birth ? '타고난 오행을 펼쳐 보는 중' : '성향의 방향을 맞춰 보는 중', '세 거울을 마주 세우는 중', '결 무늬를 짜는 중'];
+    const lines = ['응답을 한 올씩 고르는 중', '타고난 오행을 펼쳐 보는 중', '이름의 소리를 읽는 중', '세 렌즈를 겹쳐 보는 중', '결 무늬를 짜는 중'];
     const msg = h('p', { class: 'reading-text', role: 'status', text: lines[0] });
     put(stage, h('div', { class: 'reading', style: accentStyle(card) },
       h('div', { class: 'reading-art', 'aria-hidden': 'true', svg: drawGyeol(card, { width: 800, height: 800, dark: isDark(), animate: !reduceMotion(), element: nameOf(card).element || undefined }) }),
       h('div', { class: 'reading-box' }, h('h1', { class: 'reading-title', text: '결을 읽는 중' }), msg)));
     let li = 0;
-    const ticker = setInterval(() => { li = Math.min(lines.length - 1, li + 1); msg.textContent = lines[li]; }, 750);
+    const ticker = setInterval(() => { li = Math.min(lines.length - 1, li + 1); msg.textContent = lines[li]; }, 650);
     onLeave(() => clearInterval(ticker));
     const t0 = Date.now();
 
     let ok = false, err = null;
     try {
-      const m = store.me();
-      if (m) ok = await store.updateProfile({ nickname: p.nickname, card, raw });
-      if (!ok) { await store.createProfile({ nickname: p.nickname, card, raw }); ok = true; }
+      if (before) ok = await store.updateProfile({ name: p.nickname, birthKey, card, raw });
+      else { await store.createProfile({ name: p.nickname, birthKey, password: pw, card, raw }); ok = true; }
     } catch (e) { err = e; }
     await sleep(Math.max(0, (reduceMotion() ? 600 : 2800) - (Date.now() - t0)));
     clearInterval(ticker);
     if (!ctx.alive()) return;
     if (!ok) {
+      if (err && err.code === 'exists') {
+        ssSet(PREFILL_KEY, { name: p.nickname, birth: p.birth });
+        const q = new URLSearchParams({ resume: '1' });
+        if (p.room) q.set('room', p.room);
+        if (p.with) q.set('with', p.with);
+        put(stage, h('div', { class: 'wrap step' },
+          h('h1', { class: 'page-title', text: '이미 만든 결이 있어요' }),
+          h('p', { class: 'muted', text: `${josa(nim(p.nickname), '의')} 이름과 생년월일로 만든 결이 이미 있어요. 불러오면 방금 한 응답으로 결을 새로 바꿀 수 있어요. 응답은 이 기기에 그대로 있어요.` }),
+          h('div', { class: 'btn-col' },
+            linkBtn('불러와서 새 응답으로 바꾸기', `#/login?${q}`),
+            btn('이름을 다르게 적기', () => next('name'), 'btn-line'))));
+        return;
+      }
       put(stage, h('div', { class: 'wrap step' },
         h('h1', { class: 'page-title', text: '결을 저장하지 못했어요' }),
         h('p', { class: 'muted', text: (err && err.message) || '인터넷 연결을 확인하고 다시 눌러 주세요. 응답은 이 기기에 그대로 있어요.' }),
@@ -893,12 +1008,12 @@ async function viewProfile(ctx, id) {
   }
   const hero = rep.hero || {};
   const gname = (hero.name && hero.name.full) ? hero.name : nameOf(card);
-  document.title = `${josa(card.nickname || prof.nickname, '의')} 결 - ${gname.full} | 결`;
+  document.title = `${josa(nim(card.nickname || prof.nickname), '의')} 결 - ${gname.full} | 결`;
 
   const art = h('div', { class: 'hero-art', 'aria-hidden': 'true', svg: artFor(card, 900, 640, { animate: !reduceMotion() }) });
   const actions = mine
     ? h('div', { class: 'actions' },
-        btn('링크 복사', () => shareLink(linkTo(`/p/${id}`), { title: `${josa(card.nickname, '의')} 결 | 결`, text: `나는 ${gname.full}래요. 너는 무슨 결이야?` })),
+        btn('링크 복사', () => shareLink(linkTo(`/p/${id}`), { title: `${josa(nim(card.nickname), '의')} 결 | 결`, text: `나는 ${gname.full}래요. 너는 무슨 결이야?` })),
         btn('이미지로 저장', async (e) => {
           const b = e.currentTarget; b.disabled = true;
           try { const how = await saveCardImage(card, { name: gname, tags: hero.tags || [], element: nameOf(card).element, siteUrl: siteBase() }); if (how === 'download') toast('이미지를 저장했어요'); }
@@ -914,7 +1029,8 @@ async function viewProfile(ctx, id) {
     if (!m) {
       return h('div', { class: 'actions actions-other' },
         linkBtn('나도 검사하고 관계 유형 분석해보기', `#/start?with=${encodeURIComponent(id)}`),
-        h('p', { class: 'fine', text: '내 결을 먼저 알아보면 관계 유형을 골라 둘의 결을 볼 수 있어요.' }));
+        linkBtn('이미 해 봤어요 · 불러오기', `#/login?with=${encodeURIComponent(id)}`, 'btn-line'),
+        h('p', { class: 'fine', text: '내 결이 있어야 관계 유형을 골라 둘의 결을 볼 수 있어요.' }));
     }
     const slot = h('div', { class: 'picker-slot' });
     const open = () => {
@@ -928,49 +1044,78 @@ async function viewProfile(ctx, id) {
   }
 
   const content = h('div', { class: 'report-wrap' });
-  const lensBox = h('div', { class: 'lens-box' });
   const lenses = (rep.lenses || []).filter(Boolean);
-  const view = ctx.query.get('view') === 'lens' ? 'lens' : 'all';
-  const lensId = lenses.some((l) => l.id === ctx.query.get('lens')) ? ctx.query.get('lens') : (lenses[0] && lenses[0].id);
+  const VIEWS = ['all', 'y2027', 'manual', 'lens'];
+  const view = VIEWS.includes(ctx.query.get('view')) ? ctx.query.get('view') : 'all';
+  const secs = (rep.sections || []).filter(Boolean);
+  const pick = (id) => secs.find((x) => x.id === id);
+  const manual = rep.manual || pick('manual');
+  const detailOpts = { style: accentStyle(card) };
 
-  const drawLens = (lid) => {
-    const L = lenses.find((l) => l.id === lid) || lenses[0];
-    if (!L) { put(lensBox, h('p', { class: 'muted', text: '렌즈별 내용이 아직 없어요.' })); return; }
-    const secs = (L.sections || []).length ? renderSections(L.sections) : h('p', { class: 'callout-lite', text: '이 렌즈로 읽을 내용이 없어요.' });
-    put(lensBox, secs);
+  const drawAll = () => {
+    const map = pick('map');
+    const four = ['work', 'people', 'mood', 'future'].map(pick).filter(Boolean);
+    const synth = pick('synthesis') || pick('mirrors');
+    const rest = secs.filter((x) => !['map', 'work', 'people', 'mood', 'future', 'synthesis', 'mirrors', 'manual'].includes(x.id));
+    put(content,
+      map ? mapPanel(map, detailOpts) : null,
+      four.length ? h('h2', { class: 'block-title', text: '네 갈래로 본 나' }) : null,
+      four.length ? h('p', { class: 'block-sub', text: '카드를 누르면 자세한 이야기가 열려요.' }) : null,
+      four.length ? cardsOf(four, detailOpts) : null,
+      synth ? renderSections([synth]) : null,
+      rest.length ? cardsOf(rest, detailOpts) : null);
   };
-  const drawView = (v, lid) => {
-    if (v === 'lens') {
-      const sub = tabs(lenses.map((l) => ({ id: l.id, label: l.title, emoji: l.emoji })), lid, (x) => { replaceQuery({ view: 'lens', lens: x }); drawLens(x); }, 'chips');
-      put(content, sub, lensBox);
-      drawLens(lid);
-    } else {
-      put(content, renderSections(rep.sections || []));
-    }
+  const drawYear = () => {
+    let Y = null;
+    try { Y = yearPreview(card, { year: 2027 }); } catch (e) { console.warn('2027 미리보기를 만들지 못했어요', e); }
+    if (!Y || !(Y.sections || []).length) { put(content, h('p', { class: 'callout-lite', text: '2027년 미리보기를 짜지 못했어요. 잠시 뒤 다시 열어 주세요.' })); return; }
+    const ys = Y.summary || {};
+    put(content,
+      h('div', { class: 'year-head' },
+        h('h2', { class: 'block-title' }, Y.emoji ? h('span', { class: 'sec-emoji', 'aria-hidden': 'true', text: Y.emoji }) : null, h('span', { text: Y.title || '2027년 미리보기' })),
+        ys.lead ? h('p', { class: 'group-lead' }, rich(ys.lead)) : null,
+        (ys.points || []).length ? h('div', { class: 'card-points' }, ys.points.map((t) => h('span', { class: 'card-pt', text: t }))) : null),
+      cardsOf(Y.sections, detailOpts));
   };
+  const drawManual = () => {
+    put(content, manual ? renderSections([manual]) : h('p', { class: 'callout-lite', text: '사용 설명서를 짜지 못했어요.' }));
+  };
+  const drawLens = () => {
+    if (!lenses.length) { put(content, h('p', { class: 'muted', text: '렌즈별 내용이 아직 없어요.' })); return; }
+    const pseudo = lenses.map((L) => ({
+      id: L.id, title: L.title, emoji: L.emoji,
+      summary: L.summary || autoSummary((L.sections || [])[0] || {}),
+      __full: (L.sections || []).length ? L.sections : [{ id: `${L.id}-empty`, title: L.title, blocks: [{ type: 'callout', tone: 'info', text: '이 렌즈로 읽을 내용이 없어요.' }] }],
+    }));
+    put(content,
+      h('p', { class: 'block-sub', text: '같은 사람을 네 가지 렌즈로 따로 봐요. 카드를 누르면 그 렌즈의 이야기만 모아서 열려요.' }),
+      renderCards(pseudo, (x) => openDetail(x.__full, detailOpts), { moreLabel: '이 렌즈로 보기' }));
+  };
+  const drawView = (v) => ({ all: drawAll, y2027: drawYear, manual: drawManual, lens: drawLens }[v] || drawAll)();
 
+  const who = nim(card.nickname || prof.nickname);
   page('page-profile',
     h('section', { class: 'hero', style: accentStyle(card) },
       art,
       h('div', { class: 'hero-sheet' },
         h('div', { class: 'wrap' },
-          h('p', { class: 'hero-who' }, h('span', { text: `${josa(card.nickname || prof.nickname, '의')} 결` }), card.code ? h('span', { class: 'code', text: card.code }) : null),
+          h('p', { class: 'hero-who' }, h('span', { text: `${josa(who, '의')} 결` }), card.code ? h('span', { class: 'code', text: card.code }) : null),
           h('h1', { class: 'hero-name', text: gname.full }),
           hero.tagline ? h('p', { class: 'hero-tagline' }, rich(hero.tagline)) : null,
           hero.tags && hero.tags.length ? renderBlock({ type: 'tags', items: hero.tags }) : null,
           actions))),
     h('div', { class: 'wrap body', style: accentStyle(card) },
       hero.intro ? h('p', { class: 'intro' }, rich(hero.intro)) : null,
-      tabs([{ id: 'all', label: '통합 결과' }, { id: 'lens', label: '렌즈별로 보기' }], view, (v) => {
-        replaceQuery(v === 'lens' ? { view: 'lens', lens: lensId } : {});
-        drawView(v, lensId);
-      }, 'tabs tabs-main'),
+      tabs([{ id: 'all', label: '통합 결과' }, { id: 'y2027', label: '2027 미리보기' }, { id: 'manual', label: '사용 설명서' }, { id: 'lens', label: '렌즈별' }], view, (v) => {
+        replaceQuery(v === 'all' ? {} : { view: v });
+        drawView(v);
+      }, 'tabs tabs-main tabs-scroll'),
       content,
       h('div', { class: 'after' },
         mine
-          ? h('p', { class: 'fine' }, '다시 검사하면 결 무늬도 새로 짜여요. 링크는 그대로예요. 내 결을 다른 기기에서 열려면 ', h('a', { href: '#/key', text: '내 열쇠' }), '를 챙겨 두세요.')
-          : h('p', { class: 'fine', text: '이 화면에는 결과만 있어요. 응답과 생년월일은 본인만 볼 수 있어요.' }))));
-  drawView(view, lensId);
+          ? h('p', { class: 'fine', text: '다시 검사하면 결 무늬도 새로 짜여요. 링크와 모임은 그대로예요. 다른 기기나 카톡 안 브라우저에서는 이름·생년월일·비밀번호로 불러오면 돼요.' })
+          : h('p', { class: 'fine', text: '이 화면에는 이름과 결과만 있어요. 응답과 생년월일은 본인만 볼 수 있어요.' }))));
+  drawView(view);
 }
 
 // ====================================================================== 관계 결과
@@ -998,11 +1143,11 @@ async function viewPair(ctx, aId, bId) {
   const build = () => {
     try { rep = pairReport(A.card, B.card, mode); } catch (e) { console.error(e); rep = null; }
     if (!rep) {
-      put(heroText, h('h1', { class: 'hero-name', text: `${josa(A.nickname, '과')} ${B.nickname}` }));
+      put(heroText, h('h1', { class: 'hero-name', text: `${josa(nim(A.nickname), '과')} ${nim(B.nickname)}` }));
       put(content, h('p', { class: 'callout-lite', text: '관계 보고서를 짜지 못했어요. 잠시 뒤 새로고침해 주세요.' }));
       return;
     }
-    document.title = `${josa(A.nickname, '과')} ${B.nickname} - ${rep.comboName || '둘의 결'} | 결`;
+    document.title = `${josa(nim(A.nickname), '과')} ${nim(B.nickname)} - ${rep.comboName || '둘의 결'} | 결`;
     put(heroText, 
       h('h1', { class: 'hero-name', text: rep.comboName || '둘의 결' }),
       rep.chem ? h('p', { class: 'chem' },
@@ -1012,16 +1157,26 @@ async function viewPair(ctx, aId, bId) {
       rep.tags && rep.tags.length ? renderBlock({ type: 'tags', items: rep.tags }) : null);
     drawTab();
   };
+  const isMap = (x) => x && (x.blocks || []).some((b) => b.type === 'meter') && !(x.blocks || []).some((b) => b.type === 'list' || b.type === 'scene');
   const drawTab = () => {
     if (!rep) return;
-    const opts = { names: [A.nickname, B.nickname] };
-    if (tab === 'all') { put(content, renderSections(rep.sections || [], opts)); return; }
+    const opts = { names: [nim(A.nickname), nim(B.nickname)], style: accentStyle(A.card) };
+    const lay = (list) => {
+      const secs = (list || []).filter(Boolean);
+      const map = secs.find(isMap);
+      const rest = secs.filter((x) => x !== map);
+      return [map ? mapPanel(map, opts) : null, rest.length ? cardsOf(rest, opts) : null];
+    };
+    if (tab === 'all') {
+      put(content, h('p', { class: 'block-sub', text: '카드를 누르면 자세한 이야기가 열려요.' }), lay(rep.sections));
+      return;
+    }
     const L = (rep.lenses || []).find((l) => l && l.id === tab);
     if (!L || !(L.sections || []).length) {
       put(content, h('p', { class: 'callout-lite', text: tab === 'saju' ? '두 사람 모두 생년월일을 넣어야 사주 궁합을 볼 수 있어요.' : '이 렌즈로 읽을 내용이 없어요.' }));
       return;
     }
-    put(content, renderSections(L.sections, opts));
+    put(content, lay(L.sections));
   };
 
   const chips = tabs(modes.map((x) => ({ id: x.id, label: x.label, emoji: x.emoji })), mode, (x) => {
@@ -1045,12 +1200,12 @@ async function viewPair(ctx, aId, bId) {
     openSheet('공유하기',
       h('p', { class: 'muted small', text: '공유는 원할 때만 해요. 링크를 받은 사람도 이 관계 결과를 그대로 볼 수 있어요.' }),
       h('div', { class: 'btn-col' },
-        btn('링크 공유', () => shareLink(pairUrl(), { title: `${josa(A.nickname, '과')} ${B.nickname}의 결 | 결`, text: rep && rep.comboName ? `우리는 ${rep.comboName}래요` : '' })),
+        btn('링크 공유', () => shareLink(pairUrl(), { title: `${josa(nim(A.nickname), '과')} ${nim(B.nickname)}의 결 | 결`, text: rep && rep.comboName ? `우리는 ${rep.comboName}래요` : '' })),
         btn('이미지로 저장', async (e) => {
           const b = e.currentTarget; b.disabled = true;
           try {
             const how = await savePairImage(A.card, B.card, {
-              names: [A.nickname, B.nickname], comboName: rep && rep.comboName, chem: rep && rep.chem, mode: modeObj, good: goodLines(),
+              names: [nim(A.nickname), nim(B.nickname)], comboName: rep && rep.comboName, chem: rep && rep.chem, mode: modeObj, good: goodLines(),
               elementA: nameOf(A.card).element, elementB: nameOf(B.card).element, siteUrl: siteBase(),
             });
             if (how === 'download') toast('이미지를 저장했어요');
@@ -1079,8 +1234,8 @@ async function viewPair(ctx, aId, bId) {
       content,
       h('div', { class: 'actions after' },
         btn('공유하기', openShare, 'btn-line'),
-        linkBtn(`${josa(B.nickname, '의')} 결 보기`, `#/p/${bId}`, 'btn-line'),
-        meIsA ? null : linkBtn(`${josa(A.nickname, '의')} 결 보기`, `#/p/${aId}`, 'btn-line')),
+        linkBtn(`${josa(nim(B.nickname), '의')} 결 보기`, `#/p/${bId}`, 'btn-line'),
+        meIsA ? null : linkBtn(`${josa(nim(A.nickname), '의')} 결 보기`, `#/p/${aId}`, 'btn-line')),
       h('p', { class: 'fine', text: '관계 유형 분석은 누가 낫고 못하다를 가리는 게 아니라, 두 결이 만나는 모양을 읽는 거예요.' })));
   build();
 }
@@ -1088,7 +1243,7 @@ async function viewPair(ctx, aId, bId) {
 function personChip(P, id) {
   return h('a', { class: 'pchip', href: `#/p/${id}`, style: accentStyle(P.card) },
     h('span', { class: 'pchip-art', 'aria-hidden': 'true', svg: thumbFor(P.card) }),
-    h('span', { class: 'pchip-text' }, h('strong', { text: P.nickname }), h('span', { text: nameOf(P.card).full })));
+    h('span', { class: 'pchip-text' }, h('strong', { text: nim(P.nickname) }), h('span', { text: nameOf(P.card).full })));
 }
 
 // ====================================================================== 내 원자료
@@ -1104,15 +1259,15 @@ async function viewRaw(ctx) {
   document.title = '내 원자료 | 결';
   const m = store.me();
   if (!m) {
-    emptyState('이 기기에는 내 결이 없어요', '다른 기기에서 검사했다면 그 기기의 \'내 열쇠\' 화면에서 복구 링크를 복사해 여기서 열어 주세요.', [linkBtn('내 결 알아보기', '#/start'), linkBtn('내 열쇠', '#/key', 'btn-line')]);
+    emptyState('이 기기에는 내 결이 없어요', '다른 기기에서 검사했다면 이름·생년월일·비밀번호로 불러와 주세요.', [linkBtn('불러오기', '#/login'), linkBtn('내 결 알아보기', '#/start', 'btn-line')]);
     return;
   }
-  loading('열쇠로 여는 중');
+  loading('내 원자료를 여는 중');
   let raw = null, prof = null;
   try { [raw, prof] = await Promise.all([store.getRaw(), store.getProfile(m.id)]); } catch (e) { if (!ctx.alive()) return; throw e; }
   if (!ctx.alive()) return;
   if (!raw) {
-    emptyState('원자료를 열지 못했어요', '열쇠가 맞지 않거나 원자료가 지워졌어요. 복구 링크로 다시 열어 보세요.', [linkBtn('내 열쇠', '#/key')]);
+    emptyState('원자료를 열지 못했어요', '로그인이 풀렸거나 원자료가 지워졌어요. 다시 불러온 뒤 열어 보세요.', [linkBtn('불러오기', '#/login')]);
     return;
   }
   const sections = [];
@@ -1126,7 +1281,7 @@ async function viewRaw(ctx) {
       { k: '시각', v: b.timeUnknown ? '모름' : `${b.hour}시 ${b.minute}분` },
       { k: '태어난 지역', v: region || '서울' },
       { k: '성별', v: b.gender === 'M' ? '남' : b.gender === 'F' ? '여' : '선택 안 함' },
-    ] }] : [{ type: 'p', text: '사주 없이 진행해서 출생 정보가 없어요. 다시 검사하면서 넣을 수 있어요.' }],
+    ] }] : [{ type: 'p', text: '저장된 출생 정보가 없어요. 다시 검사하면서 넣을 수 있어요.' }],
   });
   if (raw.sajuFull) {
     const blocks = [];
@@ -1156,54 +1311,112 @@ async function viewRaw(ctx) {
 
   page('page-raw wrap',
     h('h1', { class: 'page-title', text: '내 원자료' }),
-    h('p', { class: 'privacy' }, h('span', { class: 'lock', 'aria-hidden': 'true' }), `${prof ? josa(prof.nickname, '의') + ' ' : ''}열쇠로 연 화면이에요. 이 내용은 나만 볼 수 있어요.`),
+    h('p', { class: 'privacy' }, h('span', { class: 'lock', 'aria-hidden': 'true' }), `${prof ? josa(nim(prof.nickname), '의') + ' ' : ''}원자료예요. 이 내용은 나만 볼 수 있어요.`),
     renderSections(sections),
     h('details', { class: 'answers-box' },
       h('summary', { text: `문항별 응답 ${Object.keys(answers).length}개 펼쳐 보기` }),
       answerList),
-    h('div', { class: 'btn-col after' }, linkBtn('내 결로 돌아가기', `#/p/${m.id}`, 'btn-line'), linkBtn('내 열쇠', '#/key', 'btn-text')));
+    h('div', { class: 'btn-col after' }, linkBtn('내 결로 돌아가기', `#/p/${m.id}`, 'btn-line'), linkBtn('내 정보', '#/me', 'btn-text')));
 }
 
-// ====================================================================== 내 열쇠
-async function viewKey(ctx) {
-  document.title = '내 열쇠 | 결';
+// ====================================================================== 불러오기
+function birthPicker(prefix, b = {}) {
+  const nowY = new Date().getFullYear();
+  const opt = (v, label, sel) => h('option', { value: String(v), selected: sel ? true : null, text: label });
+  const ySel = h('select', { class: 'field', id: `${prefix}-year`, 'aria-label': '태어난 해' }, opt('', '년도', !b.year),
+    Array.from({ length: nowY - 1930 + 1 }, (_, i) => nowY - i).map((y) => opt(y, `${y}년`, b.year === y)));
+  const mSel = h('select', { class: 'field', id: `${prefix}-month`, 'aria-label': '태어난 달' }, opt('', '월', !b.month),
+    Array.from({ length: 12 }, (_, i) => i + 1).map((mm) => opt(mm, `${mm}월`, b.month === mm)));
+  const dSel = h('select', { class: 'field', id: `${prefix}-day`, 'aria-label': '태어난 날' }, opt('', '일', !b.day),
+    Array.from({ length: 31 }, (_, i) => i + 1).map((dd) => opt(dd, `${dd}일`, b.day === dd)));
+  return { el: h('div', { class: 'row3' }, ySel, mSel, dSel), value: () => ({ year: +ySel.value, month: +mSel.value, day: +dSel.value }) };
+}
+
+async function viewLogin(ctx) {
+  document.title = '불러오기 | 결';
+  const room = ctx.query.get('room'), withId = ctx.query.get('with'), resume = ctx.query.get('resume');
+  const pre = ssGet(PREFILL_KEY) || {};
+  const nameIn = h('input', { class: 'field field-big', id: 'login-name', maxlength: '12', value: pre.name || '', placeholder: '검사할 때 적은 이름', autocomplete: 'name' });
+  const bp = birthPicker('l', pre.birth || {});
+  const pwIn = h('input', { class: 'field', id: 'login-pw', type: 'password', maxlength: '40', placeholder: '비밀번호', autocomplete: 'current-password' });
+  const err = h('p', { class: 'err', role: 'alert' });
+  const goBtn = btn('불러오기', async () => {
+    err.textContent = '';
+    const name = nameIn.value.trim();
+    const b = bp.value();
+    if (!name) { err.textContent = '이름을 적어 주세요.'; nameIn.focus(); return; }
+    if (!b.year || !b.month || !b.day) { err.textContent = '생년월일을 모두 골라 주세요.'; return; }
+    if (!pwIn.value) { err.textContent = '비밀번호를 적어 주세요.'; pwIn.focus(); return; }
+    goBtn.disabled = true;
+    try {
+      const res = await store.login({ name, birthKey: birthKeyOf(b), password: pwIn.value });
+      if (!ctx.alive()) return;
+      try { sessionStorage.removeItem(PREFILL_KEY); } catch { /* 무시 */ }
+      toast(`${josa(nim(res.name || name), '의')} 결을 불러왔어요`);
+      if (resume) { go('/start'); return; }
+      if (room) {
+        try { await store.joinRoom(room); toast('모임에 내 결을 올렸어요'); } catch { toast('모임 참여는 다시 눌러 주세요'); }
+        if (withId && withId !== res.id) { go(`/p/${withId}?pick=1`); return; }
+        go(`/r/${room}`); return;
+      }
+      if (withId && withId !== res.id) { go(`/p/${withId}?pick=1`); return; }
+      go(`/p/${res.id}`);
+    } catch (e) {
+      err.textContent = (e && e.message) || '불러오지 못했어요. 잠시 뒤 다시 해 주세요.';
+      goBtn.disabled = false;
+    }
+  });
+  pwIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') goBtn.click(); });
+  const startQ = new URLSearchParams();
+  if (room) startQ.set('room', room);
+  if (withId) startQ.set('with', withId);
+  page('page-login wrap',
+    h('h1', { class: 'page-title', text: '내 결 불러오기' }),
+    h('p', { class: 'muted', text: room ? '혼자 해 둔 결을 불러와서 이 모임에 바로 올려요. 다시 검사하지 않아도 돼요.' : '다른 기기나 카톡 안 브라우저에서 해 둔 결을 불러와요.' }),
+    h('div', { class: 'form' },
+      h('label', { class: 'label', for: 'login-name', text: '이름' }), nameIn,
+      h('span', { class: 'label', text: '생년월일 (검사할 때 고른 그대로)' }), bp.el,
+      h('label', { class: 'label', for: 'login-pw', text: '비밀번호' }), pwIn,
+      err,
+      h('div', { class: 'btn-col' }, goBtn)),
+    h('div', { class: 'or-line', text: '처음이라면' }),
+    linkBtn(room ? '검사하고 참여하기' : '내 결 알아보기', `#/start${startQ.toString() ? `?${startQ}` : ''}`, 'btn-line'),
+    h('p', { class: 'fine', text: '비밀번호를 잊었다면 다시 검사해서 새로 만들 수 있어요. 같은 이름과 생년월일은 한 번만 쓸 수 있으니, 그때는 이름을 조금 다르게 적어 주세요.' }));
+  (pre.name ? pwIn : nameIn).focus();
+}
+
+// ====================================================================== 내 정보
+async function viewMe(ctx) {
+  document.title = '내 정보 | 결';
   const m = store.me();
-  const keys = store.knownKeys();
-  let prof = null;
-  if (m) { try { prof = await store.getProfile(m.id); } catch { prof = null; } }
-  if (!ctx.alive()) return;
-
-  const restoreInput = h('input', { class: 'field', placeholder: '복구 링크를 붙여 넣어 주세요', 'aria-label': '복구 링크', autocomplete: 'off' });
-  const restoreErr = h('p', { class: 'err', role: 'alert' });
-  const restoreBox = h('div', { class: 'form key-restore' },
-    h('h2', { class: 'mini-title', text: '다른 기기의 결 불러오기' }),
-    h('p', { class: 'muted small', text: '다른 기기에서 복사해 둔 복구 링크를 붙여 넣으면 그 결이 이 기기의 내 결이 돼요.' }),
-    restoreInput, restoreErr,
-    btn('불러오기', () => {
-      const v = restoreInput.value.trim();
-      const mt = v.match(/restore\/([A-Za-z0-9]+\.[A-Za-z0-9]+)/) || v.match(/^([A-Za-z0-9]{6,20}\.[A-Za-z0-9]{10,64})$/);
-      if (!mt) { restoreErr.textContent = '복구 링크 모양이 아니에요. 링크 전체를 붙여 넣어 주세요.'; return; }
-      go(`/restore/${mt[1]}`);
-    }, 'btn-line'));
-
-  const others = keys.filter((k) => !m || k.id !== m.id);
-  const switchBox = others.length ? h('div', { class: 'key-switch' },
+  const accounts = (store.knownAccounts ? store.knownAccounts() : []).filter((a) => !m || a.id !== m.id);
+  const switchBox = accounts.length ? h('section', { class: 'key-switch' },
     h('h2', { class: 'mini-title', text: '이 기기의 다른 결' }),
-    h('p', { class: 'muted small', text: '한 기기로 여러 사람이 검사했다면 여기서 사람을 바꿔요.' }),
-    h('ul', { class: 'switch-list' }, others.map((k) => h('li', null,
-      h('span', { text: k.nickname || k.id }),
-      h('button', { type: 'button', class: 'btn btn-line btn-sm', text: '이 사람으로 바꾸기', onclick: () => { store.setMe(k); toast(`${josa(k.nickname || '그 사람', '으로')} 바꿨어요`); go(`/p/${k.id}`); } }))))) : null;
+    h('p', { class: 'muted small', text: '한 기기로 여러 사람이 검사했다면 여기서 바꿔요.' }),
+    h('ul', { class: 'switch-list' }, accounts.map((a) => h('li', null,
+      h('span', { text: nim(a.name || '이름 없음') }),
+      h('button', { type: 'button', class: 'btn btn-line btn-sm', text: '이 사람으로 바꾸기', onclick: () => { try { store.switchTo(a.id); toast(`${josa(nim(a.name || '그 사람'), '으로')} 바꿨어요`); go(`/p/${a.id}`); } catch (e) { toast(e.message || '바꾸지 못했어요'); } } }))))) : null;
 
   if (!m) {
     page('page-key wrap',
-      h('h1', { class: 'page-title', text: '내 열쇠' }),
-      h('p', { class: 'muted', text: '이 기기에는 지금 들고 있는 결이 없어요. 검사를 하면 열쇠가 자동으로 만들어져요.' }),
-      h('div', { class: 'btn-col' }, linkBtn('내 결 알아보기', '#/start')),
-      switchBox, restoreBox);
+      h('h1', { class: 'page-title', text: '내 정보' }),
+      h('p', { class: 'muted', text: '이 기기에는 지금 들고 있는 결이 없어요.' }),
+      h('div', { class: 'btn-col' }, linkBtn('이미 해 봤어요 · 불러오기', '#/login'), linkBtn('내 결 알아보기', '#/start', 'btn-line')),
+      switchBox);
     return;
   }
 
-  const restoreUrl = linkTo(`/restore/${m.id}.${m.secret}`);
+  const pw1 = h('input', { class: 'field', type: 'password', id: 'new-pw', maxlength: '40', placeholder: '새 비밀번호 (4자 이상)', autocomplete: 'new-password' });
+  const pwErr = h('p', { class: 'err', role: 'alert' });
+  const pwBtn = btn('비밀번호 바꾸기', async () => {
+    pwErr.textContent = '';
+    if ([...pw1.value].length < 4) { pwErr.textContent = '4자 이상으로 정해 주세요.'; return; }
+    pwBtn.disabled = true;
+    try { await store.changePassword(pw1.value); pw1.value = ''; toast('비밀번호를 바꿨어요'); }
+    catch (e) { pwErr.textContent = (e && e.message) || '바꾸지 못했어요. 다시 불러온 뒤 해 주세요.'; }
+    pwBtn.disabled = false;
+  }, 'btn-line');
+
   const confirmBox = h('div', { class: 'danger-confirm', hidden: true },
     h('p', null, h('strong', { text: '정말 지울까요?' }), ' 결과 카드, 응답, 생년월일이 모두 지워지고 들어가 있던 모임에서도 빠져요. 되돌릴 수 없어요.'),
     h('div', { class: 'btn-row' },
@@ -1211,7 +1424,7 @@ async function viewKey(ctx) {
         e.currentTarget.disabled = true;
         try {
           const ok = await store.deleteMe();
-          if (!ok) throw new Error('열쇠가 맞지 않아 지우지 못했어요.');
+          if (!ok) throw new Error('지우지 못했어요. 다시 불러온 뒤 해 주세요.');
           lsDel(PROG_KEY);
           toast('내 결을 지웠어요');
           go('/');
@@ -1221,43 +1434,24 @@ async function viewKey(ctx) {
   const delBtn = btn('내 결 삭제하기', () => { confirmBox.hidden = false; delBtn.hidden = true; }, 'btn-line btn-danger-line');
 
   page('page-key wrap',
-    h('h1', { class: 'page-title', text: '내 열쇠' }),
-    h('p', { class: 'muted' }, prof ? `지금 이 기기는 ${josa(prof.nickname, '의')} 결을 들고 있어요.` : '지금 이 기기가 들고 있는 결이에요.'),
+    h('h1', { class: 'page-title', text: '내 정보' }),
+    h('p', { class: 'muted', text: `지금 이 기기는 ${josa(nim(m.name || ''), '의')} 결을 들고 있어요.` }),
+    h('div', { class: 'btn-col' }, linkBtn('내 결 보기', `#/p/${m.id}`), linkBtn('내 원자료', '#/me/raw', 'btn-line')),
     h('section', { class: 'key-card' },
-      h('h2', { class: 'mini-title', text: '복구 링크' }),
-      h('p', { class: 'small', text: '이 링크가 내 열쇠예요. 휴대폰을 바꾸거나 다른 기기에서 열면 내 결과 원자료가 그대로 돌아와요. 메모장이나 나에게 보내는 카톡에 보관해 두세요.' }),
-      h('div', { class: 'link-box' }, h('span', { class: 'link-text', text: restoreUrl })),
-      h('div', { class: 'btn-col' }, btn('복구 링크 복사', async () => { if (await copyText(restoreUrl)) toast('복구 링크를 복사했어요. 단톡방에는 올리지 마세요'); else showManualCopy(restoreUrl); })),
-      h('p', { class: 'warn-line', text: '단톡방에는 올리지 마세요. 이 링크를 가진 사람은 내 원자료를 보고 결을 지울 수 있어요.' })),
+      h('h2', { class: 'mini-title', text: '다른 기기에서 불러오기' }),
+      h('p', { class: 'small', text: '다른 기기나 카톡 안 브라우저에서 이름·생년월일·비밀번호를 넣으면 내 결이 그대로 열려요. 복잡한 링크를 챙길 필요가 없어요.' })),
+    h('section', { class: 'key-card' },
+      h('h2', { class: 'mini-title', text: '비밀번호 바꾸기' }),
+      pw1, pwErr, pwBtn),
     switchBox,
     h('section', { class: 'key-actions' },
       h('h2', { class: 'mini-title', text: '같은 기기로 다른 사람이 검사하기' }),
       h('p', { class: 'muted small', text: '지금 결은 이 기기 목록에 남겨 두고, 새 사람으로 처음부터 검사해요.' }),
-      btn('다른 사람으로 검사하기', () => { store.clearMe(); lsDel(PROG_KEY); go('/start'); }, 'btn-line')),
-    restoreBox,
+      btn('다른 사람으로 검사하기', () => { store.signOut(); lsDel(PROG_KEY); go('/start'); }, 'btn-line'),
+      btn('이 기기에서 내려놓기', () => { store.signOut(); toast('이 기기에서 내려놓았어요. 불러오기로 다시 열 수 있어요.'); go('/'); }, 'btn-text')),
     h('section', { class: 'danger' },
       h('h2', { class: 'mini-title', text: '결과 삭제' }),
       delBtn, confirmBox));
-}
-
-// ====================================================================== 복구
-async function viewRestore(ctx, token) {
-  const [id, secret] = String(token).split('.');
-  if (!id || !secret) { emptyState('복구 링크가 잘렸어요', '링크 끝까지 복사됐는지 확인해 주세요.', [linkBtn('내 열쇠', '#/key')]); return; }
-  loading('열쇠를 맞춰 보는 중');
-  let ok = false;
-  try { ok = await store.verifyKey({ id, secret }); } catch (e) { if (!ctx.alive()) return; throw e; }
-  if (!ctx.alive()) return;
-  if (!ok) {
-    emptyState('열쇠가 맞지 않아요', '링크가 잘렸거나 이미 지운 결이에요.', [linkBtn('처음으로', '#/')]);
-    return;
-  }
-  let nick = '';
-  try { const p = await store.getProfile(id); nick = p ? p.nickname : ''; } catch { /* 무시 */ }
-  store.setMe({ id, secret, nickname: nick });
-  toast(nick ? `${josa(nick, '의')} 결을 불러왔어요` : '내 결을 불러왔어요');
-  // 열쇠가 든 주소는 방문 기록에서 바로 지운다
-  location.replace(`#/p/${id}`);
 }
 
 // ====================================================================== 시작
