@@ -4,7 +4,8 @@ import * as store from './store.js';
 import { SCALE, ITEMS, INTERLUDES } from './questions.js';
 import * as Q from './questions.js';
 import { scoreAnswers } from './scoring.js';
-import { REGIONS, computeSaju, toPublicSaju, sajuPillarsBlock } from './saju.js';
+import { REGIONS, computeSaju, toPublicSaju, sajuPillarsBlock, edgeNotes } from './saju.js';
+import { koreanLeapMonth, koreanLunarMonthDays } from './klunar.js';
 import { buildCard, DIMS } from './integrate.js';
 import { cardFromRaw, needsRebuild } from './rebuild.js';
 import { gyeolName, selfReport } from './reportSelf.js';
@@ -731,7 +732,16 @@ function runFlow(ctx, p, myNick) {
     const dSel = h('select', { class: 'field', id: 'b-day', 'aria-label': '태어난 날' });
     const fillDays = () => {
       const y = +ySel.value || 2000, mm = +mSel.value || 1;
-      const max = cal === 'lunar' ? 30 : new Date(y, mm, 0).getDate();
+      // 음력: 한국천문연구원 음력 표로 그해 그 달(윤달이면 윤달)의 실제 날 수, 윤달 칸은 그 달이 윤달인 해에만
+      const leapM = cal === 'lunar' ? koreanLeapMonth(y) : 0;
+      {
+        const can = cal === 'lunar' && (!ySel.value || !mSel.value || leapM === mm || leapM < 0);
+        leapRow.hidden = !can;
+        if (!can) leapBox.checked = false;
+        leapHint.textContent = cal === 'lunar' && ySel.value && leapM > 0 ? `${y}년 음력에는 윤${leapM}월이 있어요.` : '';
+      }
+      const lunarDays = cal === 'lunar' && ySel.value && mSel.value ? koreanLunarMonthDays(y, mm, leapBox.checked) : 0;
+      const max = cal === 'lunar' ? (lunarDays || 30) : new Date(Date.UTC(y, mm, 0)).getUTCDate();
       const cur = +dSel.value || b.day || 0;
       put(dSel, opt('', '일', !cur), ...Array.from({ length: max }, (_, i) => i + 1).map((dd) => opt(dd, `${dd}일`, cur === dd)));
       if (cur > max) dSel.value = '';
@@ -740,6 +750,8 @@ function runFlow(ctx, p, myNick) {
     mSel.addEventListener('change', fillDays);
     const leapBox = h('input', { type: 'checkbox', id: 'b-leap', checked: b.leap ? true : null });
     const leapRow = h('label', { class: 'check', for: 'b-leap' }, leapBox, h('span', { text: '윤달이에요' }));
+    const leapHint = h('p', { class: 'fine', id: 'b-leap-hint' });
+    leapBox.addEventListener('change', () => fillDays());
     const hSel = h('select', { class: 'field', id: 'b-hour', 'aria-label': '태어난 시' }, opt('', '시', b.hour == null),
       Array.from({ length: 24 }, (_, i) => i).map((hh) => opt(hh, `${hh}시`, b.hour === hh && !b.timeUnknown)));
     const miSel = h('select', { class: 'field', id: 'b-min', 'aria-label': '태어난 분' }, opt('', '분', b.minute == null),
@@ -749,6 +761,14 @@ function runFlow(ctx, p, myNick) {
     unk.addEventListener('change', syncTime);
     const rSel = h('select', { class: 'field', id: 'b-region', 'aria-label': '태어난 지역' },
       REGIONS.map((r) => opt(r.id, r.label, (b.region || 'seoul') === r.id)));
+    const regionHint = h('p', { class: 'hint' });
+    const syncRegion = () => {
+      regionHint.textContent = rSel.value === 'unknown'
+        ? '해외에서 태어났다면 태어난 시각을 한국 시각으로 바꿔 넣어 주세요. 서울 기준으로 계산해요.'
+        : '지역에 따라 태양 시각이 조금씩 달라서 시각을 보정해요(서울은 약 30분 당겨 봐요).';
+    };
+    rSel.addEventListener('change', syncRegion);
+    syncRegion();
 
     const seg = (name, items, cur, onPick) => {
       const box = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': name });
@@ -759,8 +779,7 @@ function runFlow(ctx, p, myNick) {
       draw(cur);
       return box;
     };
-    const calSeg = seg('양력 또는 음력', [['solar', '양력'], ['lunar', '음력']], cal, (v) => { cal = v; leapRow.hidden = v !== 'lunar'; fillDays(); });
-    leapRow.hidden = cal !== 'lunar';
+    const calSeg = seg('양력 또는 음력', [['solar', '양력'], ['lunar', '음력']], cal, (v) => { cal = v; fillDays(); });
     const genSeg = seg('성별', [['M', '남'], ['F', '여'], ['N', '선택 안 함']], gender, (v) => { gender = v; });
     fillDays();
     if (b.day) dSel.value = String(b.day);
@@ -795,6 +814,7 @@ function runFlow(ctx, p, myNick) {
       h('p', { class: 'muted', text: '사주 풀이와 2027년 미리보기에 꼭 필요해요. 태어난 시각을 모르면 \'시간 몰라요\'에 표시해 주세요. 불러올 때도 이 날짜를 써요.' }),
       h('div', { class: 'form' },
         h('div', { class: 'row-between' }, calSeg, leapRow),
+        leapHint,
         h('div', { class: 'row3' }, ySel, mSel, dSel),
         h('fieldset', { class: 'fs' },
           h('legend', { class: 'label', text: '태어난 시각' }),
@@ -802,7 +822,7 @@ function runFlow(ctx, p, myNick) {
           h('label', { class: 'check', for: 'b-unknown' }, unk, h('span', { text: '시간 몰라요' }))),
         h('label', { class: 'label', for: 'b-region', text: '태어난 지역' }),
         rSel,
-        h('p', { class: 'hint', text: '지역에 따라 태양 시각이 조금씩 달라서 시각을 보정해요.' }),
+        regionHint,
         h('div', { class: 'fs' },
           h('span', { class: 'label', text: '성별' }),
           genSeg,
@@ -1329,7 +1349,7 @@ async function viewRaw(ctx) {
       { k: '달력', v: b.calendar === 'lunar' ? `음력${b.leap ? ' (윤달)' : ''}` : '양력' },
       { k: '날짜', v: `${b.year}년 ${b.month}월 ${b.day}일` },
       { k: '시각', v: b.timeUnknown ? '모름' : `${b.hour}시 ${b.minute}분` },
-      { k: '태어난 지역', v: region || '서울' },
+      { k: '태어난 지역', v: region || '서울·경기·인천' },
       { k: '성별', v: b.gender === 'M' ? '남' : b.gender === 'F' ? '여' : '선택 안 함' },
     ] }] : [{ type: 'p', text: '저장된 출생 정보가 없어요. 다시 검사하면서 넣을 수 있어요.' }],
   });
@@ -1337,6 +1357,11 @@ async function viewRaw(ctx) {
     const blocks = [];
     try { blocks.push(sajuPillarsBlock(raw.sajuFull)); } catch (e) { console.warn(e); }
     const f = raw.sajuFull;
+    if (f.pillars) {
+      const nm = ['year', 'month', 'day', 'time'].map((k) => f.pillars[k] ? `${f.pillars[k].ganKo}${f.pillars[k].zhiKo}${{ year: '년', month: '월', day: '일', time: '시' }[k]}` : null).filter(Boolean).join(' ');
+      blocks.push({ type: 'p', text: `네 기둥: ${nm}` });
+    }
+    try { for (const t of edgeNotes(f)) blocks.push({ type: 'callout', tone: 'info', text: t }); } catch (e) { /* 예전 원자료 */ }
     if (f.corrected && f.corrected.text) blocks.push({ type: 'p', text: f.corrected.text });
     if (Array.isArray(f.daewoonList) && f.daewoonList.length) {
       blocks.push({ type: 'kv', items: f.daewoonList.slice(0, 10).map((d) => ({ k: `${d.from}~${d.to}`, v: `${d.ko || ''}${d.god ? ` (${d.god})` : ''}` })) });

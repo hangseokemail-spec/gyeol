@@ -16,6 +16,7 @@ const GAN_EL = { 甲: '목', 乙: '목', 丙: '화', 丁: '화', 戊: '토', 己
 const GAN_YIN = { 甲: 0, 乙: 1, 丙: 0, 丁: 1, 戊: 0, 己: 1, 庚: 0, 辛: 1, 壬: 0, 癸: 1 };
 const GAN_KO = { 甲: '갑', 乙: '을', 丙: '병', 丁: '정', 戊: '무', 己: '기', 庚: '경', 辛: '신', 壬: '임', 癸: '계' };
 const ZHI_KO = { 子: '자', 丑: '축', 寅: '인', 卯: '묘', 辰: '진', 巳: '사', 午: '오', 未: '미', 申: '신', 酉: '유', 戌: '술', 亥: '해' };
+const ZHI_EL = { 子: '수', 丑: '토', 寅: '목', 卯: '목', 辰: '토', 巳: '화', 午: '화', 未: '토', 申: '금', 酉: '금', 戌: '토', 亥: '수' };
 const SEASON_EL = { 봄: '목', 여름: '화', 가을: '금', 겨울: '수' };
 
 /** 일간 기준 다른 천간의 십성 묶음 */
@@ -274,7 +275,7 @@ const EXCESS = {
     tips: [
       { title: '하룻밤 규칙', text: '큰 결정은 신났을 때 말고 하룻밤 자고 나서 내려 보세요.' },
       { title: '흙으로 받치기', text: '불은 흙을 낳아요. 정리, 저축, 매일 같은 시간에 하는 일처럼 차곡차곡 쌓는 습관이 불을 오래 타게 해 줘요.' },
-      { title: '몸 식히기', text: '매운 음식과 밤샘은 조금 줄이고, 미지근한 물을 자주 마셔 보세요.' },
+      { title: '열기 식히기', text: '하루에 한 번은 몸과 마음을 쉬게 하는 시간을 따로 두세요. 밤늦게까지 몰아서 하는 습관만 줄여도 한결 차분해져요.' },
     ],
     stress: '여기에 불 기운까지 넘쳐서, 화가 나면 말이 먼저 나가 수습할 일이 생기곤 해요.',
   },
@@ -387,7 +388,7 @@ const STRENGTH = {
   중화: {
     keyword: '쓰임새 넓음',
     lead: '돕는 기운과 바깥 기운이 엇비슷하게 맞서는 사주예요.',
-    desc: '한쪽으로 크게 기울지 않아서 상황에 따라 앞에 서기도, 뒤에서 받치기도 해요. 대신 뚜렷한 색이 덜 드러나서 "너는 뭘 제일 좋아해?"라는 질문에 잠깐 멈칫할 때가 있어요.',
+    desc: '한쪽으로 크게 기울지 않아서 상황에 따라 앞에 서기도, 뒤에서 받치기도 해요. 어느 한 기운에 쏠리지 않은 만큼 그때그때 필요한 쪽으로 움직일 수 있어요. 다만 "너는 뭘 제일 좋아해?"라는 질문에는 잠깐 멈칫할 때가 있어요.',
     tips: [
       { title: '내 색 정하기', text: '좋아하는 것 세 개를 적어 두고, 고를 일이 생기면 그 목록부터 꺼내 보세요.' },
       { title: '역할 고르기', text: '모임마다 "오늘은 이끄는 날, 오늘은 듣는 날"을 정해 두면 덜 피곤해요.' },
@@ -465,7 +466,7 @@ const GROUP_COMBO = {
 const DAEWOON = {
   비겁: { short: '나와 같은 기운이 들어와 독립과 경쟁이 늘어나는 10년이에요.', long: '나와 같은 기운(비겁)이 들어오는 10년이에요. 내 이름을 건 일, 독립, 경쟁이 늘어나요. 동료가 경쟁자이자 응원군이 되는 시기라, 누구와 손잡을지가 이 10년의 색을 정해요.', tip: '돈을 함께 쓰는 일(동업, 공동 구매, 보증)은 조건을 글로 남겨 두세요.' },
   식상: { short: '표현하는 기운이 들어와 하고 싶은 말과 만들고 싶은 것이 늘어나는 10년이에요.', long: '표현하는 기운(식상)이 들어오는 10년이에요. 하고 싶은 말, 만들고 싶은 것이 늘어나요. 새 취미나 부업, 글쓰기와 창작을 시작하기 좋은 때예요.', tip: '말이 많아지는 시기라, 윗사람 앞에서는 한 번 더 고르고 말하세요.' },
-  재성: { short: '현실을 다루는 기운이 들어와 돈과 성과의 크기가 커지는 10년이에요.', long: '현실을 다루는 기운(재성)이 들어오는 10년이에요. 돈, 일의 성과, 살림의 크기가 커지고 챙길 것도 늘어요. 숫자를 자주 들여다볼수록 손에 남는 게 많아지는 시기예요.', tip: '들어오는 만큼 나가는 것도 커지니, 통장을 목적별로 나눠 두세요.' },
+  재성: { short: '현실을 다루는 기운이 들어와 돈·일·성과처럼 손으로 다룰 일이 늘어나는 10년이에요.', long: '현실을 다루는 기운(재성)이 들어오는 10년이에요. 돈, 일의 성과, 살림의 크기가 커지고 챙길 것도 늘어요. 숫자를 자주 들여다볼수록 손에 남는 게 많아지는 시기예요.', tip: '들어오는 만큼 나가는 것도 커지니, 통장을 목적별로 나눠 두세요.' },
   관성: { short: '책임의 기운이 들어와 자리와 역할이 무거워지는 10년이에요.', long: '책임의 기운(관성)이 들어오는 10년이에요. 직함, 맡은 역할, 지켜야 할 약속이 무거워지기 쉬워요. 그만큼 인정받을 기회도 같이 와요.', tip: '버거울 땐 혼자 다 지려 하지 말고, 규칙과 사람을 같이 쓰세요.' },
   인성: { short: '배우고 채우는 기운이 들어와 공부와 도움이 따라오는 10년이에요.', long: '배우고 채우는 기운(인성)이 들어오는 10년이에요. 공부, 자격, 도와주는 어른이 따라오기 쉬워요. 속도보다 깊이를 쌓기 좋은 시기예요.', tip: '배우기만 하고 써먹지 않으면 생각만 늘어요. 배운 것 하나는 꼭 실제로 써 보세요.' },
 };
@@ -495,7 +496,10 @@ const SEASON_REL = {
   wealth: '계절을 내가 다루는 자리예요. 현실 감각이 좋고, 손에 잡히는 결과를 만드는 데 재주가 있어요.',
   presses: '계절이 나를 단련하는 자리예요. 쉽지 않은 환경에서 단단해지는 결이라, 어려운 자리일수록 오히려 존재감이 커져요.',
 };
-function seasonRel(dayEl, season) {
+/** 계절 관계: 계산 때 월지 본기 오행 기준으로 구해 둔 값(seasonRel)을 쓴다 — 신강·신약의 득령 판정과 같은 기준.
+ *  예전 카드(값 없음)는 계절 오행으로 대신 본다. */
+function seasonRel(dayEl, season, given) {
+  if (given) return given;
   const se = SEASON_EL[season];
   if (!se) return null;
   const rel = (EL_ORDER.indexOf(se) - EL_ORDER.indexOf(dayEl) + 5) % 5;
@@ -509,8 +513,8 @@ const GROUP_KEYS = ['비겁', '식상', '재성', '관성', '인성'];
 const elName = (e) => `${e}(${EL_HANJA[e]})`;
 /** 조사만 돌려준다: jo('나무','과') → '와' */
 const jo = (word, kind) => josa(word, kind).slice(String(word).length);
-const dmOf = (s) => DAY_MASTERS[s.dayGan] || DAY_MASTERS['丙'];
-export const dayImage = (s) => dmOf(s).images[s.season] || dmOf(s).base;
+const dmOf = (s) => DAY_MASTERS[s.dayGan] || null;
+export const dayImage = (s) => { const d = dmOf(s); return d ? (d.images[s.season] || d.base) : ''; };
 
 function daewoonInfo(s, sd = 0) {
   const d = s.daewoon;
@@ -526,7 +530,15 @@ function daewoonInfo(s, sd = 0) {
   else if (GEN[s.dayElement] === el) lines = [`내 ${me} 기운이 ${th} 쪽으로 흘러 나가는 때라, 쓰는 힘만큼 쉬는 시간도 챙겨야 해요.`, `내 ${me} 기운이 ${th} 쪽으로 쏟아지는 때라, 바쁘게 내놓는 만큼 쉬어 가는 시간도 꼭 챙겨야 해요.`];
   else if (group === '재성') lines = [`${th} 기운을 내가 다루는 때라, 손을 뻗는 만큼 거둘 것이 생겨요.`, `${th} 기운을 내가 다스리는 때라, 애쓴 만큼 손에 잡히는 결과가 생겨요.`];
   else lines = [`${th} 기운이 나를 다듬는 때라, 조금 빡빡해도 지나고 나면 그만큼 단단해져 있어요.`, `${th} 기운이 나를 단련하는 때라, 힘든 순간이 있어도 지나고 나면 한층 단단해져 있어요.`];
-  const elLine = vone(sd, 'dwEl', lines);
+  let elLine = vone(sd, 'dwEl', lines);
+  // 대운의 아래 글자(지지)도 함께 본다: 천간과 오행이 다르면 한 줄 덧붙인다
+  const zel = d.zhiElement || ZHI_EL[d.zhi];
+  if (zel && zel !== el && EL_THING[zel]) {
+    elLine += ' ' + vone(sd, 'dwZhi', [
+      `아래 글자 ${ZHI_KO[d.zhi]}(${d.zhi})는 ${EL_THING[zel]} 기운이라, 그 결도 이 10년에 함께 스며들어요.`,
+      `대운의 아래 글자는 ${EL_THING[zel]} 기운의 ${ZHI_KO[d.zhi]}(${d.zhi})라서, 겉으로 드러나는 흐름 밑에 그 기운이 바탕처럼 깔려요.`,
+    ]);
+  }
   const ko = d.ko || (GAN_KO[d.gan] + ZHI_KO[d.zhi]);
   const base = DAEWOON[group];
   const more = M.DAEWOON[group] || {};
@@ -547,7 +559,7 @@ function fmix32(h) {
   return h >>> 0;
 }
 /** 사주 공개값으로 만든 시드 (생년월일은 쓰지 않는다) */
-const sajuSeed = (s) => hashStr(JSON.stringify([s.dayGan, s.dayZhi, s.yearZhi, s.season, s.elements, s.tenGods, s.strength, s.excess, s.lack, s.daewoon && [s.daewoon.gan, s.daewoon.zhi, s.daewoon.from]]));
+const sajuSeed = (s) => hashStr(JSON.stringify([s.dayGan, s.dayZhi, s.yearZhi, s.season, s.elements, s.tenGods, s.strength, s.excess, s.lack]));
 /** [원래, ...변형] 가운데 하나 */
 function vpick(sd, salt, base, more) {
   const arr = [base, ...(more || [])].filter((x) => x != null && x !== '');
@@ -565,6 +577,7 @@ const dmKey = (s) => (DAY_MASTERS[s.dayGan] ? s.dayGan : '丙');
 export function buildSnippets(s) {
   const sd = sajuSeed(s);
   const dm = dmOf(s);
+  if (!dm) return null; // 일간이 없거나 이상한 카드: 엉뚱한 풀이를 내지 않는다
   const dx = M.DM[dmKey(s)] || {};
   const stKey = STRENGTH[s.strength] ? s.strength : '중화';
   const st = STRENGTH[stKey];
@@ -595,9 +608,16 @@ export function buildSnippets(s) {
 
 /* ───────────────────── 렌즈별 '사주' 탭 섹션 ───────────────────── */
 
+/** 다른 만세력과 달라 보일 수 있는 이유 (누구에게나 같은 짧은 안내 — 개인별 사정은 본인 원자료 화면에서만) */
+const METHOD_NOTE = [
+  '다른 만세력과 일주나 시주가 다르게 보일 수 있어요. 결은 태어난 곳의 해 위치에 맞춰 시각을 30분 안팎 당겨 보고, 절기는 바뀐 정확한 순간으로 따져요.',
+  '만세력마다 시각을 보는 방식이 조금씩 달라요. 결은 태어난 지역의 해 위치로 시각을 맞춰서, 자정이나 절기 바뀌는 때 근처에 태어났다면 다른 곳과 한 칸 다르게 나올 수 있어요.',
+];
+
 export function buildSelfSections(s) {
   const sd = sajuSeed(s);
   const dm = dmOf(s);
+  if (!dm) return [];
   const dx = M.DM[dmKey(s)] || {};
   const img = dayImage(s);
   const stKey = STRENGTH[s.strength] ? s.strength : '중화';
@@ -615,16 +635,21 @@ export function buildSelfSections(s) {
   // ① 일간 이야기
   sections.push({
     id: 'saju-daymaster',
-    title: `일간 이야기: ${dm.name}`,
+    title: s.dayZhi && ZHI_KO[s.dayZhi] ? `일주 ${GAN_KO[s.dayGan]}${ZHI_KO[s.dayZhi]}(${s.dayGan}${s.dayZhi}) · 일간 ${dm.name}` : `일간 이야기: ${dm.name}`,
     emoji: dm.emoji,
     subtitle: vone(sd, 'dmSub', M.DM_SUBTITLE),
     blocks: [
+      ...(s.dayZhi && ZHI_KO[s.dayZhi] ? [{ type: 'kv', items: [
+        { k: '일주', v: `${GAN_KO[s.dayGan]}${ZHI_KO[s.dayZhi]}(${s.dayGan}${s.dayZhi}) — 태어난 날의 두 글자예요. 다른 만세력의 '${GAN_KO[s.dayGan]}${ZHI_KO[s.dayZhi]}일주'와 같은 말이에요.` },
+        { k: '일간', v: `${dm.name} — 일주의 윗글자로, 사주에서 '나'를 나타내는 기운이에요.` },
+      ] }] : []),
       { type: 'lead', text: vpick(sd, 'dmOne', dm.one, dx.one) },
       ...vlist(sd, 'dmStory', dm.story, dx.story).map((t) => ({ type: 'p', text: t })),
       { type: 'tags', items: dm.keywords },
       { type: 'list', style: 'good', items: vlist(sd, 'dmGood', dm.good, dx.good) },
       { type: 'list', style: 'warn', items: vlist(sd, 'dmWarn', dm.warn, dx.warn) },
       { type: 'callout', tone: 'fun', text: imgCallout },
+      ...(s.hasTime ? [{ type: 'callout', tone: 'info', text: vone(sd, 'method', METHOD_NOTE) }] : []),
     ],
   });
 
@@ -655,7 +680,7 @@ export function buildSelfSections(s) {
     id: 'saju-elements',
     title: '오행 분포',
     emoji: '🎨',
-    subtitle: s.hasTime ? '여덟 글자를 지장간 비율로 나눠 센 값이에요(태어난 달은 1.5배).' : '시각을 몰라 여섯 글자로 센 값이에요(태어난 달은 1.5배).',
+    subtitle: s.hasTime ? '여덟 글자를 지장간 비율로 나눠 센 값이에요(태어난 달의 지지는 1.5배).' : '시각을 몰라 여섯 글자로 센 값이에요(태어난 달의 지지는 1.5배).',
     blocks: [
       { type: 'bars', items: bars },
       { type: 'p', text: distText },
@@ -681,8 +706,8 @@ export function buildSelfSections(s) {
   if (!exBlocks.length) {
     const lowT = `${EL_THING[low]} 기운(${els[low]}%)`;
     exBlocks.push({ type: 'p', text: vone(sd, 'noEx', [
-      `30%를 넘게 넘치는 기운도, 7% 아래로 비는 기운도 없어요. 특별히 채우거나 덜어 낼 것 없이, 지금 가장 적은 ${lowT}만 가끔 챙겨 주면 돼요.`,
-      `크게 넘치거나 비어 있는 기운이 없는 사주예요(30% 넘는 기운도, 7% 아래인 기운도 없어요). 굳이 하나를 고르자면 가장 적은 ${lowT}을 가끔 보태 주는 정도면 충분해요.`,
+      `30% 이상으로 넘치는 기운도, 7% 이하로 비는 기운도 없어요. 특별히 채우거나 덜어 낼 것 없이, 지금 가장 적은 ${lowT}만 가끔 챙겨 주면 돼요.`,
+      `크게 넘치거나 비어 있는 기운이 없는 사주예요(30% 이상인 기운도, 7% 이하인 기운도 없어요). 굳이 하나를 고르자면 가장 적은 ${lowT}을 가끔 보태 주는 정도면 충분해요.`,
       `다섯 기운 중 어느 것도 지나치게 많거나 적지 않아요. 그래도 가장 작은 ${lowT}을 아래 방법으로 조금씩 채워 주면 더 든든해져요.`,
     ]) });
     const tips = vlist(sd, `lkTips${low}`, LACK[low].tips, (M.LACK[low] || {}).tips);
@@ -725,15 +750,18 @@ export function buildSelfSections(s) {
   });
 
   // ⑥ 띠와 계절
-  const rel = seasonRel(s.dayElement, s.season);
+  const rel = seasonRel(s.dayElement, s.season, s.seasonRel);
+  // 진·미·술·축월(계절의 끝자락, 토)은 계절 오행과 달라서 '끝자락'이라고만 밝힌다 (공개값에는 달을 넣지 않음)
+  const earthRel = s.seasonRel && s.seasonRel !== seasonRel(s.dayElement, s.season);
+  const seasonWord = earthRel ? `${s.season}의 끝자락` : s.season;
   sections.push({
     id: 'saju-zodiac',
     title: '띠와 계절 한마디',
     emoji: '🐾',
     blocks: [
-      { type: 'kv', items: [{ k: '띠', v: `${s.zodiac}띠(${s.yearZhiKo}${s.yearZhi ? `·${s.yearZhi}` : ''})` }, { k: '태어난 계절', v: s.season }, { k: '일지', v: `${s.dayZhiKo}(${s.dayZhi})` }] },
+      { type: 'kv', items: [{ k: '띠', v: `${s.zodiac}띠(${s.yearZhiKo}${s.yearZhi ? `·${s.yearZhi}` : ''})` }, { k: '태어난 계절', v: s.season }, { k: '일주', v: `${s.dayGanKo}${s.dayZhiKo}(${s.dayGan}${s.dayZhi}) — 일지는 ${s.dayZhiKo}(${s.dayZhi})` }] },
       { type: 'p', text: `${vpick(sd, 'zodiac', ZODIAC[s.zodiac] || '', M.ZODIAC[s.zodiac])} ${vone(sd, 'zodiacTail', M.ZODIAC_TAIL)}`.trim() },
-      { type: 'p', text: `${s.season}에 태어난 ${josa(dmShort, '은')} ${rel ? vpick(sd, 'seasonRel', SEASON_REL[rel], M.SEASON_REL[rel]) : ''}`.trim() },
+      { type: 'p', text: `${seasonWord}에 태어난 ${josa(dmShort, '은')} ${rel ? vpick(sd, 'seasonRel', SEASON_REL[rel], M.SEASON_REL[rel]) : ''}`.trim() },
     ],
   });
 

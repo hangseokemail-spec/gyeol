@@ -903,7 +903,16 @@ function secSaju(members, st, pk) {
   const top = counts[0];
   const missing = ELEMS.filter((e) => !st.elem[e]);
   let lead;
-  if (top.n >= Math.ceil(st.withSaju / 2) && top.n > 1) {
+  const tie = counts.length > 1 && counts[1].n === top.n;
+  if (tie && top.n > 1) {
+    const both = counts.filter((x) => x.n === top.n).map((x) => `**${ELEM_WORD[x.e]}(${x.e})**`).join('·');
+    lead = pk([
+      `일간으로 보면 ${both} 기운을 타고난 사람이 똑같이 가장 많아요. 한 색이 이끌기보다 두 결이 나란히 서는 모임이에요.`,
+      `타고난 기운을 세어 보면 ${both} 쪽이 같은 수로 앞서요. 서로 다른 두 바탕이 함께 흐르는 모임이에요.`,
+      `모임 사람들의 일간을 모아 보니 ${both} 기운이 나란히 가장 많아요. 같이 있을수록 두 결이 번갈아 드러나요.`,
+      `이 모임에는 ${both} 기운이 똑같이 두껍게 깔려 있어요. 어느 쪽이 앞서는지는 그날 모인 사람에 따라 달라져요.`,
+    ], 'sjtie');
+  } else if (top.n >= Math.ceil(st.withSaju / 2) && top.n > 1) {
     const hint = pk(ELEM_HINT[top.e], 'eh');
     const W = ELEM_WORD[top.e];
     const wi = josa(W, '이').slice(W.length);

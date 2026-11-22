@@ -325,7 +325,7 @@ function renderPillars(b) {
     return h('div', { class: `pil-cell pil-${kind}${empty ? ' pil-empty' : ''}`, style: empty ? null : { background: tint(el, 0.26), '--el': ELEMENT_COLORS[el] || null } },
       god ? h('span', { class: 'pil-god', text: god }) : null,
       h('span', { class: 'pil-han', lang: 'zh', text: empty ? '?' : ch }),
-      h('span', { class: 'pil-ko', text: empty ? '모름' : [ko, el].filter(Boolean).join(' ') }));
+      h('span', { class: 'pil-ko', text: empty ? '모름' : [ko, el].filter(Boolean).join(' · ') }));
   };
   return h('div', { class: 'b-pillars', role: 'table', 'aria-label': '사주 원국' },
     pillars.map((p) => h('div', { class: 'pil', role: 'row' },
