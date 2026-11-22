@@ -2,10 +2,15 @@
 // gyeolName(card) → 결 이름, selfReport(card) → { hero, sections, lenses }
 // 카드만으로 만든다. 같은 카드 → 늘 같은 문장 (시드: 닉네임 + 만든 시각).
 import { DIMS, sajuMarks, mirrors as mirrorList, typeCode } from './integrate.js';
-import { fill, pick, hashStr, level, josa } from './util/text.js';
+import { fill, hashStr, level, josa } from './util/text.js';
 import { sajuSnippets, sajuSelfSections } from './saju.js';
 import { RULES } from './copy/selfRules.js';
 import { VARIANTS } from './copy/selfVariants.js';
+import { MORE as MORE_1 } from './copy/selfVariants/part1.js';
+import { MORE as MORE_2 } from './copy/selfVariants/part2.js';
+import { MORE as MORE_3 } from './copy/selfVariants/part3.js';
+import { MORE as MORE_4 } from './copy/selfVariants/part4.js';
+import { FIXED } from './copy/selfFixed.js';
 import {
   ADJ, ADJ_BALANCED, NOUN_BY_GAN, NOUN_BY_ELEMENT, NOUN_BY_DIM, NOUN_BALANCED,
   TAGLINE, TAGLINE_BALANCED, TAG, INTRO_FRAG, MOOD_FORECAST,
@@ -38,6 +43,27 @@ function fmix32(h) {
   return h >>> 0;
 }
 const mixSeed = (seed, salt) => fmix32(hashStr(`${seed}:${salt}`));
+/**
+ * 변형 고르기: 문자열이면 그대로, 배열이면(몇 겹이든 펼쳐서) 시드로 하나.
+ * { v, not } 모양이면 v에서 고른다. 같은 사람·같은 salt → 늘 같은 문장.
+ */
+function one(x, seed, salt) {
+  if (Array.isArray(x)) {
+    const flat = x.flat(Infinity).filter((v) => v != null && v !== '');
+    return flat.length ? one(flat[mixSeed(seed, salt) % flat.length], seed, salt) : undefined;
+  }
+  if (x && typeof x === 'object' && 'v' in x) return one(x.v, seed, salt);
+  return x;
+}
+/** 변형 후보 펼치기: 문자열 → [문자열], 배열 → 펼친 배열, { v } → v 펼친 것 */
+function variantsOf(x) {
+  if (x == null || x === '') return [];
+  if (Array.isArray(x)) return x.flatMap(variantsOf);
+  if (typeof x === 'object') return 'v' in x ? variantsOf(x.v) : [];
+  return [x];
+}
+/** 템플릿에 값 끼우기: tpl('{A}와 {B}', { A: '가', B: '나' }) — 이름 토큰({N…})은 남긴다 */
+const tpl = (t, vars) => fill(t, vars);
 /** 따옴표로 감싼 말 뒤에 조사 붙이기: quoted('낫','이에요') → "'낫'이에요" */
 const quoted = (word, kind) => `'${word}'${josa(word, kind).slice(String(word).length)}`;
 
@@ -156,22 +182,60 @@ function ruleStrength(rule, card) {
   return ds.reduce((a, b) => a + b, 0) / ds.length + 6;
 }
 
-/** 규칙 + 변형 문장 합치기 (불러올 때 한 번) */
-const RULESET = RULES.map((rule) => {
-  const extra = VARIANTS[rule.id];
-  if (!extra) return rule;
-  const r = JSON.parse(JSON.stringify(rule));
-  for (const [path, v2] of Object.entries(extra)) {
-    const keys = path.split('.');
-    const parent = keys.slice(0, -1).reduce((o, k) => (o[k] = o[k] || {}), r);
-    const last = keys[keys.length - 1];
-    const cur = parent[last];
-    if (cur == null) parent[last] = v2;
-    else if (typeof cur === 'object' && !Array.isArray(cur)) cur.v = [].concat(cur.v, v2);
-    else parent[last] = [].concat(cur, v2);
+/**
+ * 규칙 + 변형 문장 합치기 (불러올 때 한 번)
+ * 한 칸의 후보 = [원래 문장(들), selfVariants.js 변형, selfVariants/part1~4.js 변형들]
+ * - 원래 칸이 { v, not } 모양(가드)이면 변형도 같은 가드를 물려받는다 (v에 덧붙임)
+ * - 원래 칸이 없으면 변형만으로 새 칸을 만든다
+ * - 같은 문장은 한 번만
+ */
+const MORE_PARTS = [VARIANTS, MORE_1, MORE_2, MORE_3, MORE_4];
+let TEST_MORE = null;
+
+function mergeSlot(cur, add) {
+  const extra = variantsOf(add);
+  if (!extra.length) return cur;
+  const uniq = (xs) => [...new Set(xs)];
+  if (cur == null) {
+    if (add && typeof add === 'object' && !Array.isArray(add) && 'v' in add) return { ...add, v: uniq(extra) };
+    return extra.length === 1 ? extra[0] : uniq(extra);
   }
-  return r;
-});
+  if (typeof cur === 'object' && !Array.isArray(cur)) return { ...cur, v: uniq([...variantsOf(cur.v), ...extra]) };
+  return uniq([...variantsOf(cur), ...extra]);
+}
+
+function buildRuleset() {
+  const sources = TEST_MORE ? [...MORE_PARTS, TEST_MORE] : MORE_PARTS;
+  return RULES.map((rule) => {
+    const adds = sources.map((src) => src && src[rule.id]).filter(Boolean);
+    if (!adds.length) return rule;
+    const r = JSON.parse(JSON.stringify(rule));
+    for (const extra of adds) {
+      for (const [path, v2] of Object.entries(extra)) {
+        const keys = path.split('.');
+        const parent = keys.slice(0, -1).reduce((o, k) => (o[k] = o[k] || {}), r);
+        const last = keys[keys.length - 1];
+        parent[last] = mergeSlot(parent[last], v2);
+      }
+    }
+    return r;
+  });
+}
+let RULESET = buildRuleset();
+
+/** (테스트용) 규칙 한 칸의 후보 문장들. raw: true면 합친 값 그대로({ v, not } 모양 포함) */
+export function _ruleSlotCandidates(ruleId, path, { raw = false } = {}) {
+  const rule = RULESET.find((r) => r.id === ruleId);
+  const v = rule ? path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), rule) : undefined;
+  return raw ? v : variantsOf(v);
+}
+
+/** (테스트용) 가짜 변형 묶음을 잠깐 끼워서 fn을 돌린다. 끝나면 원래대로 */
+export function _withMoreForTest(more, fn) {
+  TEST_MORE = more;
+  RULESET = buildRuleset();
+  try { return fn(); } finally { TEST_MORE = null; RULESET = buildRuleset(); }
+}
 
 function activeRules(card) {
   return RULESET
@@ -218,7 +282,8 @@ function collect(active, path, seed, card, { min = 3, max = 4, extraAt = 20 } = 
     let raw = getPath(rule, path);
     if (!raw || !guardOk(raw, card)) continue;
     if (typeof raw === 'object' && !Array.isArray(raw)) raw = raw.v;
-    const str = Array.isArray(raw) ? pick(raw, mixSeed(seed, rule.id + path)) : raw;
+    const str = one(raw, seed, rule.id + path);
+    if (!str) continue;
     const it = parseItem(str);
     cands.push({ s, dims: ruleDims(rule), topic: it.topic, item: it.title ? { title: it.title, text: it.text } : { text: it.text } });
   }
@@ -244,10 +309,10 @@ function collect(active, path, seed, card, { min = 3, max = 4, extraAt = 20 } = 
   return chosen.map((x) => x.item);
 }
 
-function leadOf(active, section) {
+function leadOf(active, section, seed) {
   for (const { rule } of active) {
     const t = rule.lead && rule.lead[section];
-    if (t) return t;
+    if (t) return one(t, seed, `${rule.id}lead.${section}`);
   }
   return null;
 }
@@ -281,9 +346,9 @@ function buildTagline(card, ranked, active, seed) {
   const top = ranked[0];
   const combo = active.find((x) => x.rule.tagline && x.rule.cond && Object.keys(x.rule.cond).length >= 2);
   // 조합 한 줄은 두 차원이 모두 꽤 뚜렷할 때만 (살짝 기운 사람에게 센 한 줄을 붙이지 않게)
-  if (combo && combo.s >= 22 && combo.s > top.d) return combo.rule.tagline;
-  if (top.dir === '0') return pick(TAGLINE_BALANCED, mixSeed(seed, 'tagline'));
-  return pick(TAGLINE[top.id + top.dir], mixSeed(seed, 'tagline'));
+  if (combo && combo.s >= 22 && combo.s > top.d) return one(combo.rule.tagline, seed, `${combo.rule.id}tagline`);
+  if (top.dir === '0') return one(TAGLINE_BALANCED, seed, 'tagline');
+  return one(TAGLINE[top.id + top.dir], seed, 'tagline');
 }
 
 function buildTags(card, ranked) {
@@ -293,38 +358,43 @@ function buildTags(card, ranked) {
   return [...new Set(tags.filter(Boolean))].slice(0, 5);
 }
 
-function measuredSentence(clear) {
-  if (clear.length === 0) {
-    return '검사에서는 여섯 갈래 결이 모두 가운데 가까이 모여 있어서, 상황마다 모양을 바꿔 맞추는 사람으로 나왔어요.';
-  }
-  if (clear.length === 1) return `검사에서는 ${INTRO_FRAG[clear[0].id + clear[0].dir].neun} 모습이 가장 또렷했어요.`;
-  return `검사에서는 ${INTRO_FRAG[clear[0].id + clear[0].dir].go} ${INTRO_FRAG[clear[1].id + clear[1].dir].neun} 모습이 가장 또렷했어요.`;
+/** INTRO_FRAG 조각: 둘 다 배열이면 같은 자리끼리 짝이 맞게 같은 salt로 고른다 */
+const frag = (key, form, seed) => one(INTRO_FRAG[key] && INTRO_FRAG[key][form], seed, `frag${key}`);
+
+function measuredSentence(clear, seed) {
+  if (clear.length === 0) return one(FIXED.measuredNone, seed, 'measured0');
+  const k0 = clear[0].id + clear[0].dir;
+  if (clear.length === 1) return tpl(one(FIXED.measuredOne, seed, 'measured1'), { A: frag(k0, 'neun', seed) });
+  const k1 = clear[1].id + clear[1].dir;
+  return tpl(one(FIXED.measuredTwo, seed, 'measured2'), { A: frag(k0, 'go', seed), B: frag(k1, 'neun', seed) });
 }
 
-function buildIntro(card, ranked, snip) {
+/** 라벨 따옴표 묶음: LQ "'호기심'", LQN "'호기심'은" */
+const labelVars = (label) => ({ L: label, LQ: `'${label}'`, LQN: quoted(label, '은') });
+
+function buildIntro(card, ranked, snip, seed) {
   const clear = ranked.filter((x) => x.dir !== '0');
   const parts = [];
   const s = card.saju;
   if (s && snip) {
-    if (snip.image) parts.push(`사주가 그린 {N의} 모습은 ${quoted(snip.image, '이에요')}.`);
-    else if (snip.oneLiner) parts.push(snip.oneLiner);
-    parts.push(measuredSentence(clear));
+    if (snip.image) parts.push(tpl(one(FIXED.sajuImage, seed, 'introImage'), { I: quoted(snip.image, '이에요') }));
+    else if (snip.oneLiner) parts.push(one(snip.oneLiner, seed, 'introOne'));
+    parts.push(measuredSentence(clear, seed));
     const marks = sajuMarks(s);
     const top = clear[0];
     if (top && marks && marks[top.id] != null) {
-      const label = DIM_BY_ID[top.id].label;
+      const vars = labelVars(DIM_BY_ID[top.id].label);
       const m = marks[top.id];
       const mdir = m > 55 ? '+' : m < 45 ? '-' : '0';
-      if (mdir === top.dir) parts.push(`사주가 본 '${label}'도 같은 쪽을 가리켜서, 타고난 바탕과 지금의 모습이 꽤 닮았어요.`);
-      else if (mdir === '0') parts.push(`사주가 본 ${quoted(label, '은')} 가운데쯤이라, 이 결은 살면서 더 짙어진 쪽에 가까워요.`);
-      else parts.push(`재밌게도 사주가 본 ${quoted(label, '은')} 반대쪽이라, 타고난 바탕과 지금의 모습이 서로 다른 결을 내고 있어요.`);
+      const key = mdir === top.dir ? 'markSame' : mdir === '0' ? 'markMid' : 'markOpp';
+      parts.push(tpl(one(FIXED[key], seed, key), vars));
     }
   } else {
-    parts.push(measuredSentence(clear));
+    parts.push(measuredSentence(clear, seed));
     const least = ranked[ranked.length - 1];
-    if (clear.length === 0) parts.push('그래서 누구와 함께 있느냐에 따라 꽤 다른 매력이 나와요.');
-    else if (least.dir === '0') parts.push(`반대로 ${quoted(DIM_BY_ID[least.id].label, '은')} 가운데쯤이라, 상황 따라 쓰는 쪽이 바뀌어요.`);
-    else parts.push('여섯 갈래 결이 모두 어느 한쪽으로 기울어 있어서, 첫인상부터 개성이 또렷하게 보이는 편이에요.');
+    if (clear.length === 0) parts.push(one(FIXED.noSajuNone, seed, 'noSaju0'));
+    else if (least.dir === '0') parts.push(tpl(one(FIXED.noSajuLeastMid, seed, 'noSajuMid'), labelVars(DIM_BY_ID[least.id].label)));
+    else parts.push(one(FIXED.noSajuAllTilted, seed, 'noSajuAll'));
   }
   return parts.join(' ');
 }
@@ -336,22 +406,23 @@ const MORE = { min: 4, max: 5, extraAt: 12 };
 const SOME = { min: 3, max: 4, extraAt: 14 };
 
 /** 이번 주 작은 실험: 가장 두드러진 갈래(없으면 가운데형) 하나 */
-function tryBlock(section, ranked, prefer) {
+function tryBlock(section, ranked, seed, prefer) {
   const T = TRY[section];
   if (!T) return [];
   const pref = prefer && ranked.find((x) => x.id === prefer && x.dir !== '0');
   const top = pref || ranked.find((x) => x.dir !== '0');
-  const text = (top && T[top.id + top.dir]) || T.mid;
+  const key = top && T[top.id + top.dir] ? top.id + top.dir : 'mid';
+  const text = one(T[key], seed, `try${section}${key}`);
   return text ? [head('이번 주 작은 실험'), P(text)] : [];
 }
 
 function secWork(card, active, seed, snip, ranked) {
   const blocks = [
-    { type: 'lead', text: leadOf(active, 'work') },
+    { type: 'lead', text: leadOf(active, 'work', seed) },
     head('잘하는 것'), list('good', collect(active, 'work.good', seed, card, MORE)),
     head('웃으며 인정하는 약점'), list('warn', collect(active, 'work.warn', seed, card, SOME)),
     head('이것만 조심하면 돼요'), list('tip', collect(active, 'work.tip', seed, card, SOME)),
-    ...tryBlock('work', ranked),
+    ...tryBlock('work', ranked, seed),
   ];
   const sl = snip && sajuLine(snip.work);
   if (sl) blocks.push(sl);
@@ -360,11 +431,11 @@ function secWork(card, active, seed, snip, ranked) {
 
 function secPeople(card, active, seed, snip, ranked) {
   const blocks = [
-    { type: 'lead', text: leadOf(active, 'people') },
+    { type: 'lead', text: leadOf(active, 'people', seed) },
     head('{N의} 매력'), list('good', collect(active, 'people.good', seed, card, MORE)),
     head('오해받기 쉬운 점'), list('warn', collect(active, 'people.misread', seed, card, SOME)),
     head('관계 팁'), list('tip', collect(active, 'people.tip', seed, card, SOME)),
-    ...tryBlock('people', ranked),
+    ...tryBlock('people', ranked, seed),
   ];
   const sl = snip && sajuLine(snip.relation);
   if (sl) blocks.push(sl);
@@ -373,10 +444,10 @@ function secPeople(card, active, seed, snip, ranked) {
 
 function secMood(card, active, seed, snip, ranked) {
   const blocks = [
-    { type: 'lead', text: MOOD_FORECAST[band5(card.dims.emotion)] },
+    { type: 'lead', text: one(MOOD_FORECAST[band5(card.dims.emotion)], seed, 'moodForecast') },
     head('이럴 때 흐려져요'), list('warn', collect(active, 'mood.stress', seed, card, MORE)),
     head('이렇게 개어요'), list('tip', collect(active, 'mood.recover', seed, card, MORE)),
-    ...tryBlock('mood', ranked, 'emotion'),
+    ...tryBlock('mood', ranked, seed, 'emotion'),
   ];
   const sl = snip && sajuLine(snip.stress);
   if (sl) blocks.push(sl);
@@ -385,29 +456,31 @@ function secMood(card, active, seed, snip, ranked) {
 
 function secFuture(card, active, seed, snip, ranked) {
   const d = card.dims;
-  const kv = [
-    { k: PLAN_KV.unit.k, v: PLAN_KV.unit.v[band3(d.order)] },
-    { k: PLAN_KV.share.k, v: PLAN_KV.share.v[band3(d.energy)] },
-    { k: PLAN_KV.newness.k, v: PLAN_KV.newness.v[band3(d.openness)] },
-    { k: PLAN_KV.check.k, v: PLAN_KV.check.v[band3(d.emotion)] },
-  ];
+  const kvOf = (key, dim) => ({ k: one(PLAN_KV[key].k, seed, `planK${key}`), v: one(PLAN_KV[key].v[band3(d[dim])], seed, `planV${key}`) });
+  const kv = [kvOf('unit', 'order'), kvOf('share', 'energy'), kvOf('newness', 'openness'), kvOf('check', 'emotion')];
   const blocks = [
-    { type: 'lead', text: leadOf(active, 'future') },
+    { type: 'lead', text: leadOf(active, 'future', seed) },
     head('계획 세울 때 유의할 점'), list('warn', collect(active, 'future.care', seed, card, MORE)),
     head('{N}에게 맞는 계획 처방'), { type: 'kv', items: kv },
-    ...tryBlock('future', ranked),
+    ...tryBlock('future', ranked, seed),
   ];
   const sl = snip && sajuLine(snip.future);
   if (sl) blocks.push(sl);
   return { id: 'future', title: '앞날 계획 세울 때', emoji: '🧭', blocks };
 }
 
-/** 갈래별 표(LEARN·BODY)에서 두드러진 갈래 순으로 문장을 모은다 */
+/**
+ * 갈래별 표(LEARN·BODY)에서 두드러진 갈래 순으로 문장을 모은다
+ * 표의 lead·tip은 문자열이거나 변형 배열, good·warn은 항목 목록(각 항목이 문자열이거나 변형 배열)
+ */
 function fromTable(T, ranked, seed, salt) {
   const clear = ranked.filter((x) => x.dir !== '0').slice(0, 3).map((x) => x.id + x.dir).filter((k) => T[k]);
   const keys = clear.length >= 2 ? clear : [...clear, 'mid'];
-  const rot = (arr, k) => {
-    const a = [].concat(arr || []);
+  /** 목록 항목마다 변형을 먼저 고르고, 시작 자리를 시드로 돌린다 */
+  const listOf = (arr, k) => {
+    const a = (Array.isArray(arr) ? arr : arr == null ? [] : [arr])
+      .map((it, j) => one(it, seed, `${salt}${k}#${j}`))
+      .filter(Boolean);
     if (a.length < 2) return a;
     const i = mixSeed(seed, salt + k) % a.length;
     return [...a.slice(i), ...a.slice(0, i)];
@@ -415,14 +488,15 @@ function fromTable(T, ranked, seed, salt) {
   const good = [], warn = [], tip = [];
   keys.forEach((k, i) => {
     const e = T[k];
-    good.push(...rot(e.good, `${k}g`).slice(0, i === 0 ? 2 : 1));
-    warn.push(...rot(e.warn, `${k}w`).slice(0, i === 0 ? 2 : 1));
-    if (e.tip) tip.push(e.tip);
+    good.push(...listOf(e.good, `${k}g`).slice(0, i === 0 ? 2 : 1));
+    warn.push(...listOf(e.warn, `${k}w`).slice(0, i === 0 ? 2 : 1));
+    const t = one(e.tip, seed, `${salt}${k}tip`);
+    if (t) tip.push(t);
   });
   const toItem = (str) => { const it = parseItem(str); return it.title ? { title: it.title, text: it.text } : { text: it.text }; };
-  const uniq = (xs) => [...new Map(xs.map((x) => [x, x])).values()];
+  const uniq = (xs) => [...new Set(xs)];
   return {
-    lead: T[keys[0]].lead,
+    lead: one(T[keys[0]].lead, seed, `${salt}${keys[0]}lead`),
     good: uniq(good).slice(0, 4).map(toItem),
     warn: uniq(warn).slice(0, 3).map(toItem),
     tip: uniq(tip).slice(0, 3).map(toItem),
@@ -454,80 +528,14 @@ function secBody(card, ranked, seed) {
   if (s) {
     const lack = (s.lack || []).find((e) => BODY_ELEM.lack[e]);
     const excess = (s.excess || []).find((e) => BODY_ELEM.excess[e]);
-    const lines = [lack && BODY_ELEM.lack[lack], excess && BODY_ELEM.excess[excess]].filter(Boolean);
+    const lines = [
+      lack && one(BODY_ELEM.lack[lack], seed, `bodyLack${lack}`),
+      excess && one(BODY_ELEM.excess[excess], seed, `bodyExcess${excess}`),
+    ].filter(Boolean);
     if (lines.length) blocks.push(P(`**사주로 보면** ${lines.join(' ')}`));
   }
-  blocks.push({ type: 'callout', tone: 'info', text: '생활 습관을 재미로 읽어 본 이야기예요. 몸이 불편하면 꼭 전문가와 상의해 주세요.' });
+  blocks.push({ type: 'callout', tone: 'info', text: one(FIXED.bodyCallout, seed, 'bodyCallout') });
   return { id: 'body', title: '몸과 생활 리듬', emoji: '🌿', blocks };
-}
-
-const MIRROR_NAME = { test: '성격검사', type: '16유형', saju: '사주' };
-
-function mirrorText(m) {
-  const side = (v) => (v == null ? null : level(v, 45, 55));
-  const avail = ['test', 'type', 'saju'].filter((k) => m[k] != null).map((k) => ({ k, name: MIRROR_NAME[k], side: side(m[k]) }));
-  const pointing = avail.filter((a) => a.side !== 'mid');
-  const mids = avail.filter((a) => a.side === 'mid');
-  const T = MIRROR_TEXT[m.id];
-  const many = avail.length >= 3 ? '세 거울' : '두 거울';
-  const lbl = (s) => (s === 'high' ? m.right : m.left);
-
-  if (m.verdict === '일치' && pointing.length) {
-    const s = pointing[0].side;
-    const headTxt = pointing.length === avail.length
-      ? `${many}이 모두 '${lbl(s)}' 쪽을 가리켜요.`
-      : `${josa(joinNames(pointing.map((p) => p.name)), '이')} '${lbl(s)}' 쪽을 가리키고, ${josa(joinNames(mids.map((p) => p.name)), '은')} 가운데쯤이에요.`;
-    return `${headTxt} ${s === 'high' ? T.high : T.low}`;
-  }
-  if (avail.length === 1) {
-    const only = avail[0];
-    const body = only.side === 'mid' ? T.mid : (only.side === 'high' ? T.high : T.low);
-    return `이 갈래는 ${josa(only.name, '이')} 혼자 비춰요. ${only.side === 'mid' ? '가운데쯤이에요.' : `'${lbl(only.side)}' 쪽이에요.`} ${body}`;
-  }
-  if (m.verdict !== '어긋남') {
-    const headTxt = pointing.length === 0
-      ? `${many} 모두 가운데 근처를 비춰요.`
-      : `${josa(pointing[0].name, '은')} '${lbl(pointing[0].side)}' 쪽으로 살짝 기울었지만, 나머지는 가운데쯤이에요.`;
-    return `${headTxt} ${T.mid}`;
-  }
-  // 어긋남
-  const hi = pointing.filter((p) => p.side === 'high').map((p) => p.name);
-  const lo = pointing.filter((p) => p.side === 'low').map((p) => p.name);
-  let headTxt = `${josa(joinNames(hi), '은')} '${m.right}' 쪽, ${josa(joinNames(lo), '은')} '${m.left}' 쪽을 가리켜요.`;
-  const sajuSide = avail.find((a) => a.k === 'saju');
-  const testSide = avail.find((a) => a.k === 'test');
-  const typeSide = avail.find((a) => a.k === 'type');
-  let why = '';
-  if (sajuSide && testSide && typeSide && testSide.side === typeSide.side && sajuSide.side !== testSide.side) {
-    why = '검사 두 개는 같은 말을 하는데 사주만 다른 쪽이에요. 타고난 바탕보다 살면서 다듬어진 모습이 더 커졌을 수도 있어요.';
-  } else if (testSide && typeSide && testSide.side !== 'mid' && typeSide.side !== 'mid' && testSide.side !== typeSide.side) {
-    why = '같은 검사 안에서도 묻는 방식에 따라 답이 갈렸어요. 상황마다 다른 쪽을 꺼내 쓰고 있을 가능성이 커요.';
-  } else if (sajuSide && testSide && !typeSide) {
-    why = '응답과 사주가 서로 반대쪽을 비추고 있어요.';
-  }
-  if (mids.length) headTxt += ` ${josa(joinNames(mids.map((p) => p.name)), '은')} 가운데쯤이고요.`;
-  return [headTxt, why, T.ask].filter(Boolean).join(' ');
-}
-
-function secMirrors(card) {
-  const ms = mirrorList(card);
-  const hasSaju = !!card.saju;
-  const items = ms.map((m) => ({ ...m, text: mirrorText(m) }));
-  const same = ms.filter((m) => m.verdict === '일치').length;
-  const diff = ms.filter((m) => m.verdict === '어긋남').length;
-  const total = COUNT_WORD[ms.length] || String(ms.length);
-  let lead;
-  if (diff === 0 && same === 0) lead = '거울들이 대부분 가운데쯤을 비춰요. 상황에 따라 모양을 바꾸는 결이라는 뜻이에요.';
-  else if (diff === 0 && same === ms.length) lead = `${total} 갈래 모두에서 거울들이 같은 말을 해요. 보기 드물게 한결같은 결이에요.`;
-  else if (diff === 0) lead = `엇갈리는 곳 없이, ${total} 갈래 중 ${COUNT_WORD[same]} 곳에서 거울들이 같은 말을 해요.`;
-  else if (same === 0) lead = `${total} 갈래 중 ${COUNT_WORD[diff]} 곳에서 거울들이 엇갈려요. 엇갈리는 곳일수록 생각해 볼 거리가 많아요.`;
-  else lead = `${total} 갈래 중 ${COUNT_WORD[same]} 곳은 거울들이 같은 말을 하고, ${COUNT_WORD[diff]} 곳은 엇갈려요.`;
-  const intro = hasSaju
-    ? '같은 질문을 세 개의 거울에 비춰 봤어요. **성격검사**, **16유형 성향**, 그리고 **사주**예요. 거울끼리 같은 말을 하면 그만큼 또렷한 결이고, 다른 말을 하면 생각해 볼 거리가 생긴 거예요.'
-    : '같은 질문을 두 개의 거울에 비춰 봤어요. **성격검사**와 **16유형 성향**이에요. 거울끼리 같은 말을 하면 그만큼 또렷한 결이고, 다른 말을 하면 생각해 볼 거리가 생긴 거예요.';
-  const blocks = [P(intro), { type: 'lead', text: lead }, { type: 'mirrors', items }];
-  if (!hasSaju) blocks.push({ type: 'callout', tone: 'info', text: '생년월일을 넣으면 사주 거울이 하나 더 생겨요.' });
-  return { id: 'mirrors', title: hasSaju ? '세 거울 비교' : '두 거울 비교', emoji: '🪞', blocks };
 }
 
 const LENS_LABEL = { test: '성격검사', type: '16유형 성향', saju: '사주' };
@@ -535,7 +543,7 @@ const sideKey = (s) => (s === 'left' ? 'low' : s === 'right' ? 'high' : 'mid');
 const sideOf = (v) => (v == null ? null : ({ low: 'left', mid: 'mid', high: 'right' }[level(v, 45, 55)]));
 
 /** 종합 결과: 세(두) 렌즈를 다수결로 묶고, 다른 쪽은 '소수 의견'으로 */
-function secSynthesis(card) {
+function secSynthesis(card, seed) {
   const ms = mirrorList(card);
   const hasSaju = !!card.saju;
   const items = ms.map((m) => {
@@ -549,7 +557,7 @@ function secSynthesis(card) {
     else if (R > L) side = 'right';
     else side = votes.test && votes.test !== 'mid' ? votes.test : 'right'; // 동률이면 성격검사 쪽
     const T = MIRROR_TEXT[m.id] || {};
-    const text = T[sideKey(side)] || '';
+    const text = one(T[sideKey(side)], seed, `synth${m.id}${side}`) || '';
     // 소수 의견: 다수와 반대쪽을 가리키는 렌즈
     const dissent = defs.filter((k) => votes[k] !== side);
     let minority = null;
@@ -558,9 +566,9 @@ function secSynthesis(card) {
       const otherLabel = otherSide === 'left' ? m.left : m.right;
       const names = joinNames(dissent.map((k) => LENS_LABEL[k]));
       const tail = dissent.includes('saju') && dissent.length === 1
-        ? '타고난 바탕은 그쪽에 더 가까울 수 있어요.'
-        : '상황에 따라 그 모습도 꽤 자주 나와요.';
-      minority = `${josa(names, '은')} '${otherLabel}' 쪽으로 봐요. ${tail}`;
+        ? one(FIXED.minorityTailSaju, seed, `minTail${m.id}`)
+        : one(FIXED.minorityTailOther, seed, `minTail${m.id}`);
+      minority = `${tpl(one(FIXED.minorityHead, seed, `minHead${m.id}`), { NM: josa(names, '은'), OL: otherLabel })} ${tail}`;
     }
     return { id: m.id, label: m.label, emoji: DIM_BY_ID[m.id] && DIM_BY_ID[m.id].emoji, side, sideLabel: side === 'mid' ? '가운데쯤' : (side === 'left' ? m.left : m.right), votes, text, minority };
   });
@@ -568,12 +576,10 @@ function secSynthesis(card) {
   const split = items.filter((it) => it.minority).length;
   const total = COUNT_WORD[items.length] || String(items.length);
   let lead;
-  if (split === 0 && agree === 0) lead = '여러 렌즈가 대부분 가운데쯤을 가리켜요. 상황에 따라 모양을 바꾸는 결이라는 뜻이에요.';
-  else if (split === 0) lead = `${total} 갈래에서 렌즈들이 큰 엇갈림 없이 같은 쪽을 가리켜요. 그만큼 또렷한 결이에요.`;
-  else lead = `${total} 갈래 중 ${COUNT_WORD[split] || split} 곳은 렌즈끼리 보는 쪽이 갈려요. 그런 곳엔 '소수 의견'으로 다른 해석도 같이 담았어요.`;
-  const intro = hasSaju
-    ? '**성격검사**, **16유형 성향**, **사주** 세 렌즈를 한자리에 모아, 더 많은 쪽으로 해석을 정리했어요. 다르게 보는 렌즈가 있으면 ‘소수 의견’으로 함께 적어 뒀어요.'
-    : '**성격검사**와 **16유형 성향** 두 렌즈를 모아, 더 많은 쪽으로 해석을 정리했어요. 생년월일을 넣으면 **사주** 렌즈가 하나 더 생겨요.';
+  if (split === 0 && agree === 0) lead = one(FIXED.synthLeadMid, seed, 'synthLead');
+  else if (split === 0) lead = tpl(one(FIXED.synthLeadAgree, seed, 'synthLead'), { T: total });
+  else lead = tpl(one(FIXED.synthLeadSplit, seed, 'synthLead'), { T: total, S: COUNT_WORD[split] || String(split) });
+  const intro = one(hasSaju ? FIXED.synthIntro3 : FIXED.synthIntro2, seed, 'synthIntro');
   const blocks = [P(intro), { type: 'lead', text: lead }, { type: 'synth', items }];
   const pts = items.filter((it) => it.side !== 'mid').slice(0, 3).map((it) => `${it.label} · ${it.sideLabel}`);
   return {
@@ -587,16 +593,13 @@ function secManual(card, active, seed, name) {
   const d = card.dims;
   const kv = [
     { k: '제품명', v: `${name.full} (${card.nickname || '나'})` },
-    { k: MANUAL_KV.charge.k, v: MANUAL_KV.charge.v[band3(d.energy)] },
-    { k: MANUAL_KV.temp.k, v: MANUAL_KV.temp.v[band3(d.warmth)] },
-    { k: MANUAL_KV.mode.k, v: MANUAL_KV.mode.v[band3(d.order)] },
-    { k: MANUAL_KV.contact.k, v: MANUAL_KV.contact.v[band3(d.distance)] },
-    { k: MANUAL_KV.care.k, v: MANUAL_KV.care.v[band3(d.emotion)] },
+    ...[['charge', 'energy'], ['temp', 'warmth'], ['mode', 'order'], ['contact', 'distance'], ['care', 'emotion']]
+      .map(([key, dim]) => ({ k: one(MANUAL_KV[key].k, seed, `manK${key}`), v: one(MANUAL_KV[key].v[band3(d[dim])], seed, `manV${key}`) })),
   ];
   const opt = { min: 3, max: 3 };
   return {
     id: 'manual', title: '{N} 사용 설명서', emoji: '📖',
-    subtitle: '모임에 공유해서 미리 알려 주세요. 다들 고마워할 거예요.',
+    subtitle: one(FIXED.manualSubtitle, seed, 'manualSub'),
     blocks: [
       { type: 'kv', items: kv },
       head('이렇게 대해 주세요'), list('good', collect(active, 'manual.do', seed, card, opt)),
@@ -609,15 +612,15 @@ function secManual(card, active, seed, name) {
 
 /* ───────────────────────── 렌즈 ───────────────────────── */
 
-function lensBig5(card) {
+function lensBig5(card, seed) {
   const b = card.big5 || {};
   const LV = ['낮은 편', '가운데', '높은 편'];
   const sections = [{
     id: 'big5-map', title: '성격 5요인', emoji: '🖐️',
-    subtitle: '심리학에서 가장 널리 쓰는 성격 지도예요. 높고 낮음에 좋고 나쁨은 없어요.',
+    subtitle: one(FIXED.big5Subtitle, seed, 'big5Sub'),
     blocks: [
       { type: 'meter', items: BIG5.map((f) => ({ label: f.name, left: f.left, right: f.right, value: Math.round(num(b[f.id])) })) },
-      { type: 'callout', tone: 'info', text: '**정서 반응성**은 마음이 얼마나 쉽게 출렁이는지를 봐요. 높으면 섬세하게 느끼고, 낮으면 잔잔하게 넘겨요.' },
+      { type: 'callout', tone: 'info', text: one(FIXED.big5Callout, seed, 'big5Callout') },
     ],
   }];
   for (const f of BIG5) {
@@ -626,7 +629,7 @@ function lensBig5(card) {
     sections.push({
       id: `big5-${f.id}`, title: f.name, emoji: f.emoji,
       subtitle: `${v}점 · ${LV[lv]}`,
-      blocks: [{ type: 'lead', text: f.head[lv] }, P(f.text[lv])],
+      blocks: [{ type: 'lead', text: one(f.head[lv], seed, `big5H${f.id}`) }, P(one(f.text[lv], seed, `big5T${f.id}`))],
     });
   }
   return { id: 'big5', title: '성격 5요인', emoji: '🖐️', sections };
@@ -634,7 +637,7 @@ function lensBig5(card) {
 
 const TYPE_ORDER = ['ISTJ', 'ISFJ', 'INFJ', 'INTJ', 'ISTP', 'ISFP', 'INFP', 'INTP', 'ESTP', 'ESFP', 'ENFP', 'ENTP', 'ESTJ', 'ESFJ', 'ENFJ', 'ENTJ'];
 
-function lensType16(card) {
+function lensType16(card, seed) {
   const code = card.code || typeCode(card.axes, card.big5);
   const T = TYPE16[code] || { nick: '16유형 성향', emoji: '🔤', intro: '네 갈래 축의 선호를 아래에서 하나씩 살펴보세요.' };
   const axes = card.axes || {};
@@ -649,14 +652,11 @@ function lensType16(card) {
     const isHi = letter === a.hi;
     const cl = clarityOf(a.id);
     const sideName = isHi ? a.hiName : a.loName;
-    let note;
-    if (cl < 20) note = '이 축은 거의 반반이라 상황 따라 바뀌어요.';
-    else if (cl < 40) note = `${letter}(${sideName}) 쪽으로 살짝 기울었어요.`;
-    else if (cl < 70) note = `${letter}(${sideName}) 쪽이 뚜렷해요.`;
-    else note = `${letter}(${sideName}) 쪽이 아주 뚜렷해요.`;
+    const noteKey = cl < 20 ? 't16NoteHalf' : cl < 40 ? 't16NoteSlight' : cl < 70 ? 't16NoteClear' : 't16NoteStrong';
+    const note = tpl(one(FIXED[noteKey], seed, `t16note${a.id}`), { X: letter, SD: sideName });
     meterItems.push({ label: a.label, left: `${a.lo} · ${a.loName}`, right: `${a.hi} · ${a.hiName}`, value: Math.round(num(axes[a.id])), note });
-    let text = isHi ? a.hiText : a.loText;
-    if (cl < 20) text += ' 다만 이 축은 반반에 가까워서, 반대쪽 모습도 자주 나와요.';
+    let text = one(isHi ? a.hiText : a.loText, seed, `t16axis${a.id}`);
+    if (cl < 20) text += one(FIXED.t16HalfTail, seed, `t16half${a.id}`);
     axisItems.push({ title: `${a.label} · ${letter} ${sideName}`, text });
   });
   const sections = [
@@ -665,20 +665,20 @@ function lensType16(card) {
       blocks: [
         { type: 'lead', text: code },
         P(`**${T.nick}** ${T.emoji}`),
-        P(T.intro),
+        P(one(T.intro, seed, 't16intro')),
       ],
     },
     {
       id: 'type16-axes', title: '네 갈래 축', emoji: '🎚️',
-      subtitle: '막대가 가운데에 가까울수록 그 축은 상황 따라 바뀌어요.',
+      subtitle: one(FIXED.t16AxesSubtitle, seed, 't16AxesSub'),
       blocks: [{ type: 'meter', items: meterItems }, list('plain', axisItems)],
     },
     {
       id: 'type16-all', title: '16가지 별명 한눈에', emoji: '🗂️',
-      subtitle: '모임 친구들 코드도 찾아보세요.',
+      subtitle: one(FIXED.t16AllSubtitle, seed, 't16AllSub'),
       blocks: [
         { type: 'kv', items: TYPE_ORDER.map((c) => ({ k: c, v: c === code ? `**${TYPE16[c].nick}** ← {N}` : TYPE16[c].nick })) },
-        { type: 'callout', tone: 'info', text: '16유형은 네 갈래 선호를 묶은 이름표예요. 같은 코드라도 축마다 얼마나 뚜렷한지에 따라 꽤 다른 사람이 돼요.' },
+        { type: 'callout', tone: 'info', text: one(FIXED.t16AllCallout, seed, 't16AllCallout') },
       ],
     },
   ];
@@ -693,7 +693,7 @@ function lensSaju(card) {
     return { id: 'saju', title: '사주', emoji: '🌗', sections: [...nameSecs, empty] };
   }
   let sections = [];
-  try { sections = sajuSelfSections(card.saju, card.nickname) || []; } catch (e) { sections = []; }
+  try { sections = sajuSelfSections(card.saju, card.nickname ? `${String(card.nickname).trim()} 님` : "") || []; } catch (e) { sections = []; }
   if (!sections.length) {
     sections = [{ id: 'saju-empty', title: '사주', emoji: '🌗', blocks: [{ type: 'callout', tone: 'info', text: '사주 풀이를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.' }] }];
   }
@@ -702,45 +702,47 @@ function lensSaju(card) {
   return { id: 'saju', title: '사주', emoji: '🌗', sections: out };
 }
 
-function lensRelation(card) {
+function lensRelation(card, seed) {
   const ANX = Math.round(num(card.attach && card.attach.ANX));
   const AVO = Math.round(num(card.attach && card.attach.AVO));
   const key = ANX > 50 ? (AVO > 50 ? 'fearful' : 'anxious') : (AVO > 50 ? 'avoidant' : 'secure');
   const R = RELATION[key];
   const near = (v) => Math.abs(v - 50) <= 5;
   const blocks = [
-    { type: 'lead', text: R.lead },
+    { type: 'lead', text: one(R.lead, seed, 'relLead') },
     {
       type: 'meter', items: [
         { label: '확인하고 싶은 마음', left: '느긋하게 믿어요', right: '자주 확인하고 싶어요', value: ANX },
         { label: '혼자 있고 싶은 마음', left: '가까이 기대요', right: '내 공간이 필요해요', value: AVO },
       ],
     },
-    P(R.desc),
+    P(one(R.desc, seed, 'relDesc')),
   ];
   const bothNear = near(ANX) && near(AVO);
   if (bothNear) {
-    blocks.push({ type: 'callout', tone: 'fun', text: '두 점수가 모두 경계선 근처라, 상대나 상황에 따라 네 가지 스타일이 골고루 나올 수 있어요. 아래 네 가지를 다 읽어 보고 가장 "나" 같은 걸 골라 보세요.' });
+    blocks.push({ type: 'callout', tone: 'fun', text: one(FIXED.relBothNear, seed, 'relBothNear') });
   } else if (near(ANX) || near(AVO)) {
     const flip = near(ANX)
       ? (ANX > 50 ? (AVO > 50 ? 'avoidant' : 'secure') : (AVO > 50 ? 'fearful' : 'anxious'))
       : (AVO > 50 ? (ANX > 50 ? 'anxious' : 'secure') : (ANX > 50 ? 'fearful' : 'avoidant'));
     const which = near(ANX) ? '확인하고 싶은 마음' : '혼자 있고 싶은 마음';
-    blocks.push({ type: 'callout', tone: 'fun', text: `${which}이 경계선 근처라, ${RELATION[flip].name} 모습도 꽤 섞여 있어요.` });
+    blocks.push({ type: 'callout', tone: 'fun', text: tpl(one(FIXED.relOneNear, seed, 'relOneNear'), { W: which, F: RELATION[flip].name }) });
   }
   const order = ['secure', 'anxious', 'avoidant', 'fearful'];
+  /** 목록: 항목마다 문자열이거나 변형 배열 */
+  const items = (arr, salt) => (arr || []).map((it, j) => parseItem(one(it, seed, `${salt}#${j}`))).map(({ title, text }) => ({ title, text }));
   return {
     id: 'relation', title: '관계 스타일', emoji: '🤝',
     sections: [
-      { id: 'rel-type', title: `관계 스타일: ${R.name}`, emoji: R.emoji, subtitle: bothNear ? `두 마음이 모두 가운데쯤이라, 굳이 고르면 ${R.name}에 가까워요` : R.short, blocks },
-      { id: 'rel-good', title: `${R.name}의 강점`, emoji: '💪', blocks: [list('good', R.good.map(parseItem).map(({ title, text }) => ({ title, text })))] },
-      { id: 'rel-want', title: '가까운 사람에게 바라는 것', emoji: '💌', blocks: [list('plain', R.want.map(parseItem).map(({ title, text }) => ({ title, text })))] },
-      { id: 'rel-self', title: '스스로 해 볼 것', emoji: '🌱', blocks: [list('tip', R.self.map(parseItem).map(({ title, text }) => ({ title, text })))] },
+      { id: 'rel-type', title: `관계 스타일: ${R.name}`, emoji: R.emoji, subtitle: bothNear ? tpl(one(FIXED.relSubtitleNear, seed, 'relSubNear'), { R: R.name }) : R.short, blocks },
+      { id: 'rel-good', title: `${R.name}의 강점`, emoji: '💪', blocks: [list('good', items(R.good, 'relGood'))] },
+      { id: 'rel-want', title: '가까운 사람에게 바라는 것', emoji: '💌', blocks: [list('plain', items(R.want, 'relWant'))] },
+      { id: 'rel-self', title: '스스로 해 볼 것', emoji: '🌱', blocks: [list('tip', items(R.self, 'relSelf'))] },
       {
         id: 'rel-map', title: '네 가지 관계 스타일', emoji: '🧩',
         blocks: [
           { type: 'kv', items: order.map((k) => ({ k: `${RELATION[k].emoji} ${RELATION[k].name}`, v: k === key ? `**${RELATION[k].short}** ← {N}` : RELATION[k].short })) },
-          { type: 'callout', tone: 'info', text: '관계 스타일은 타고난 성격이라기보다 지금까지의 관계 경험이 만든 습관에 가까워요. 그래서 누구와 어떤 관계를 맺느냐에 따라 조금씩 바뀌어요.' },
+          { type: 'callout', tone: 'info', text: one(FIXED.relMapCallout, seed, 'relMapCallout') },
         ],
       },
     ],
@@ -783,7 +785,7 @@ export function selfReport(card) {
     name,
     tagline: buildTagline(card, ranked, active, seed),
     tags: buildTags(card, ranked),
-    intro: buildIntro(card, ranked, snip),
+    intro: buildIntro(card, ranked, snip, seed),
   };
 
   const sections = tidy([
@@ -793,11 +795,11 @@ export function selfReport(card) {
     secMood(card, active, seed, snip, ranked),
     secBody(card, ranked, seed),
     secFuture(card, active, seed, snip, ranked),
-    secSynthesis(card),
+    secSynthesis(card, seed),
     secManual(card, active, seed, name),
   ]);
 
-  const lenses = [lensBig5(card), lensType16(card), lensSaju(card), lensRelation(card)]
+  const lenses = [lensBig5(card, seed), lensType16(card, seed), lensSaju(card), lensRelation(card, seed)]
     .map((l) => ({ ...l, sections: tidy(l.sections) }));
 
   return deepFill({ hero, sections, lenses }, { N: `${N} 님` });

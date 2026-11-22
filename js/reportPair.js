@@ -6,12 +6,13 @@
 import { fill, josa, hashStr } from './util/text.js';
 import { DIMS } from './integrate.js';
 import { sajuPairSnippets, sajuPairSections } from './sajuPair.js';
-import {
-  CHEM, COMBO_GAP, COMBO_GAP_WHY, COMBO_AMP, COMBO_AMP_LINE, COMBO_MID, COMBO_MID_LINE,
-  COMBO_CHASE, COMBO_CHASE_WHY, MODE_TAG,
-} from './copy/pairChem.js';
-import { SCENES, SCENE_INTRO } from './copy/pairScenes.js';
+import { pairNameBlocks } from './nameMatch.js';
+import { CHEM, COMBO_GAP, COMBO_AMP, COMBO_MID, COMBO_CHASE, MODE_TAG } from './copy/pairChem.js';
 import * as T from './copy/pairText.js';
+import { pairCopy, personOrder } from './pairCopy.js';
+// 문구는 pairCopy(mode, seed)로 찾는다: 관계 유형 전용 파일(copy/pairModes/<mode>.js) → pairText.MODE_LINES[mode]
+// → 공통 원본 순서. 배열이면 쌍마다 시드로 하나를 고른다(같은 쌍·같은 유형은 늘 같은 문장).
+export { __setModeCopy } from './pairCopy.js';
 
 export const MODES = [
   { id: 'lover', label: '연인·부부', emoji: '💞', desc: '매일의 연락, 데이트, 함께 사는 하루에서 둘이 맞물리는 방식' },
@@ -287,11 +288,16 @@ function pairSeed(cardA, cardB) {
 
 function joinWa(x, y) { return `${josa(x, '과')} ${y}`; }
 
-/** 콤비 이름 (A/B 순서가 바뀌어도 같은 이름) */
-function comboOf(m, seed) {
+/** 콤비 이름 (A/B 순서가 바뀌어도 같은 이름). R = 문구 찾기 도구(한 줄 설명용) */
+function comboOf(m, seed, R) {
+  // 콤비 첫 문장 틀: 관계 유형별 틀(MODE_LINES.COMBO_FRAME, {ch}/{cl} = 높은 쪽/낮은 쪽 사물)이 있으면 그걸 쓴다
+  const frame = R.str(['COMBO_FRAME']);
+  const said = (hi, lo, firstHi) => (frame
+    ? fill(frame, { ch: hi, cl: lo })
+    : firstHi ? `{H은} ${hi}, {L은} ${josa(lo, '이에요')}.` : `{L은} ${lo}, {H은} ${josa(hi, '이에요')}.`);
   if (m.chase) {
     const v = COMBO_CHASE[seed % COMBO_CHASE.length];
-    return { name: joinWa(v.hi, v.lo), line: orient(`{H은} ${v.hi}, {L은} ${josa(v.lo, '이에요')}. ${COMBO_CHASE_WHY}`, m.chase.seeker), tag: v.hi + v.lo };
+    return { name: joinWa(v.hi, v.lo), line: orient(`${said(v.hi, v.lo, true)} ${R.str(['COMBO_CHASE_WHY'])}`, m.chase.seeker), tag: v.hi + v.lo };
   }
   let best = null;
   for (const k of IDS) {
@@ -306,21 +312,19 @@ function comboOf(m, seed) {
   }
   if (!best) {
     const name = COMBO_MID[seed % COMBO_MID.length];
-    return { name, line: COMBO_MID_LINE, tag: name.replace(/\s/g, '') };
+    return { name, line: R.str(['COMBO_MID_LINE']), tag: name.replace(/\s/g, '') };
   }
   if (best.type === 'gap') {
     const list = COMBO_GAP[best.dim];
     const v = list[seed % list.length];
     const name = v.first === 'hi' ? joinWa(v.hi, v.lo) : joinWa(v.lo, v.hi);
     const hi = m.a[best.dim] >= m.b[best.dim] ? 'A' : 'B';
-    const line = (v.first === 'hi'
-      ? `{H은} ${v.hi}, {L은} ${josa(v.lo, '이에요')}.`
-      : `{L은} ${v.lo}, {H은} ${josa(v.hi, '이에요')}.`) + ` ${COMBO_GAP_WHY[best.dim]}`;
+    const line = `${said(v.hi, v.lo, v.first === 'hi')} ${R.str(['COMBO_GAP_WHY', best.dim])}`;
     return { name, line: orient(line, hi), tag: name.replace(/\s/g, '') };
   }
   const list = COMBO_AMP[best.dim][best.side];
   const name = list[seed % list.length];
-  return { name, line: COMBO_AMP_LINE[best.dim][best.side], tag: name.replace(/\s/g, '') };
+  return { name, line: R.str(['COMBO_AMP_LINE', best.dim, best.side]), tag: name.replace(/\s/g, '') };
 }
 
 function dimSituation(a, b) {
@@ -374,36 +378,43 @@ export function pairReport(cardA, cardB, modeId) {
   const m = core(cardA, cardB);
   const chem = CHEM[m.chemId];
   const seed = pairSeed(cardA, cardB);
-  const combo = comboOf(m, seed);
+  const R = pairCopy(mode, seed);
+  const ord = personOrder(cardA, cardB); // 같은 문구를 두 사람에게 나눠 줄 때 A/B 순서와 무관하게
+  const combo = comboOf(m, seed, R);
   const pats = patternsOf(m);
   const risks = topRisks(pats, mode, m.chemId, 3);
   const goods = goodItems(m, pats, mode, cardA, cardB);
 
   const sA = cardA && cardA.saju;
   const sB = cardB && cardB.saju;
-  const snip = sA && sB ? safeCall(() => sajuPairSnippets(sA, sB, names)) : null;
+  // 사주 렌즈 탭을 먼저 만들고, 요약 탭의 사주 문장은 렌즈와 다른 변형(offset 1)으로 고른 뒤
+  // 그래도 렌즈 탭과 글자까지 같은 문장(변형이 하나뿐인 자리)은 요약 탭에서 뺀다.
+  const sajuSecs = sajuLens(sA, sB, names, mode, seed, R, cardA, cardB);
+  const lensSaid = new Set(sajuSecs.flatMap((sec) => blockTexts(sec.blocks)).flatMap(sentencesOf));
+  const fresh = (t) => !sentencesOf(t).some((x) => lensSaid.has(x));
+  const snip = sA && sB ? safeCall(() => sajuPairSnippets(sA, sB, names, { mode, seed, offset: 1 })) : null;
   const strs = (arr) => (Array.isArray(arr) ? arr : [])
     .map((x) => (typeof x === 'string' ? x : x && typeof x.text === 'string' ? x.text : ''))
     .filter(Boolean);
-  const sajuGood = snip ? strs(snip.good) : [];
-  const sajuCare = snip ? strs(snip.care) : [];
+  const sajuGood = snip ? strs(snip.good).filter(fresh) : [];
+  const sajuCare = snip ? strs(snip.care).filter(fresh) : [];
 
   // ③ 잘 맞는 점 항목
   const goodList = goods.slice(0, 3).map((g) => {
-    if (g.key === 'secure') return { title: T.GOOD_SECURE.title, text: F(T.GOOD_SECURE.text) };
-    if (g.key.startsWith('close_')) { const t = T.GOOD_CLOSE[g.dim]; return { title: t.title, text: F(t.text) }; }
-    if (g.amp) { const t = T.GOOD_AMP[g.key]; return { title: t.title, text: F(t.text) }; }
-    const t = T.GOOD_COMP[g.key];
-    return { title: t.title, text: FO(t.text, g.hi) };
+    if (g.key === 'secure') { const t = R.obj(['GOOD_SECURE']); return { title: t.title, text: F(t.text) }; }
+    if (g.key.startsWith('close_')) { const t = R.obj(['GOOD_CLOSE', g.dim]); return { title: t.title, text: F(t.text) }; }
+    if (g.amp) { const t = R.obj(['GOOD_AMP', g.key]); return { title: t.title, text: F(t.text) }; }
+    const t = R.obj(['GOOD_COMP', g.key]);
+    return { title: FO(t.title, g.hi), text: FO(t.text, g.hi) };
   });
-  if (goodList.length === 0) goodList.push({ title: T.GOOD_CLOSE.order.title, text: F(T.GOOD_CLOSE.order.text) });
+  if (goodList.length === 0) { const t = R.obj(['GOOD_CLOSE', 'order']); goodList.push({ title: t.title, text: F(t.text) }); }
 
   // ④ 조심할 점 항목
   const careList = risks.map((p) => {
-    const t = T.CARE[p.id];
+    const t = R.obj(['CARE', p.id]);
     let text = FO(t.text, p.hi);
-    if (p.kind === 'chase') text += ` ${T.CHASE_MODE_LINE[mode]}`;
-    return { title: t.title, text };
+    if (p.kind === 'chase') text += ` ${FO(R.str(['CHASE_MODE_LINE']), p.hi)}`;
+    return { title: FO(t.title, p.hi), text };
   });
 
   const tagSet = [];
@@ -414,7 +425,7 @@ export function pairReport(cardA, cardB, modeId) {
   addTag(T.PATTERN_TAGS[goods[0] ? (goods[0].key.startsWith('close_') ? null : goods[0].key) : null]);
   addTag(MODE_TAG[mode]);
 
-  const tagline = chem.taglines[mode];
+  const tagline = R.str(['TAGLINE', chem.id]);
   const sections = [];
 
   // ① 케미 한눈에 (콤비 이름·케미 설명·한 줄·태그는 화면 위쪽 히어로에 나오므로 여기서는 반복하지 않는다)
@@ -437,7 +448,7 @@ export function pairReport(cardA, cardB, modeId) {
     blocks: [
       { type: 'lead', text: F(combo.line) },
       { type: 'kv', items: glance },
-      { type: 'callout', tone: 'fun', text: `${modeInfo.label} 사이로 보면 ${F(T.SUMMARY_LINE, { G: goodList[0].title, C: careList[0].title })}` },
+      { type: 'callout', tone: 'fun', text: F(R.str(['SUMMARY_LINE']), { G: goodList[0].title, C: careList[0].title }) },
     ],
   });
 
@@ -450,20 +461,20 @@ export function pairReport(cardA, cardB, modeId) {
     return {
       label: d.label, left: d.left, right: d.right,
       marks: [{ name: nameA, value: a, kind: 'self' }, { name: nameB, value: b, kind: 'other' }],
-      note: FO(T.NOTES[d.id][sit].note, hi),
+      note: FO(R.obj(['NOTES', d.id, sit]).note, hi),
     };
   });
   const mapLine = allClose
-    ? fill(T.MAP_SUMMARY.allClose, { S: sameLabel })
-    : fill(T.MAP_SUMMARY.both, { S: sameLabel, D: diffLabel });
+    ? fill(R.str(['MAP_SUMMARY', 'allClose']), { S: sameLabel })
+    : fill(R.str(['MAP_SUMMARY', 'both']), { S: sameLabel, D: diffLabel });
   sections.push({
-    id: 'pair-map', title: T.SECTION.map.title, emoji: T.SECTION.map.emoji, subtitle: T.SECTION.map.subtitle,
+    id: 'pair-map', title: T.SECTION.map.title, emoji: T.SECTION.map.emoji, subtitle: R.str(['MAP_SUBTITLE']),
     blocks: [{ type: 'meter', items: meterItems }, { type: 'p', text: mapLine }],
   });
 
   // ③ 잘 맞는 점 (+ 사주 한 문장)
   const goodBlockItems = goodList.slice();
-  if (sajuGood[0]) goodBlockItems.push({ title: '사주로 봐도', text: sajuGood[0] });
+  if (sajuGood[0]) goodBlockItems.push({ title: R.str(['SAJU_GOOD_TITLE']), text: sajuGood[0] });
   sections.push({
     id: 'pair-good', title: T.SECTION.good.title, emoji: T.SECTION.good.emoji,
     blocks: [{ type: 'list', style: 'good', items: goodBlockItems }],
@@ -471,17 +482,18 @@ export function pairReport(cardA, cardB, modeId) {
 
   // ④ 조심할 점 (+ 사주 한 문장)
   const careBlockItems = careList.slice();
-  if (sajuCare[0]) careBlockItems.push({ title: '사주로 보면', text: sajuCare[0] });
+  if (sajuCare[0]) careBlockItems.push({ title: R.str(['SAJU_CARE_TITLE']), text: sajuCare[0] });
   sections.push({
     id: 'pair-care', title: T.SECTION.care.title, emoji: T.SECTION.care.emoji,
     blocks: [{ type: 'list', style: 'warn', items: careBlockItems }],
   });
 
   // ⑤ 이런 장면에서 부딪혀요 (관계 유형별 장면)
-  const sceneBlocks = [{ type: 'p', text: SCENE_INTRO[mode] }];
+  const sceneBlocks = [{ type: 'p', text: R.str(['SCENE_INTRO']) }];
   for (const p of risks) {
-    const s = SCENES[p.id] && SCENES[p.id][mode];
-    if (!s) continue;
+    // 장면은 객체 하나 또는 [장면, 장면] 변형 목록. 칸 값이 배열이어도 같은 번호끼리 고른다.
+    const s = R.raw(['SCENES', p.id]) ? R.obj(['SCENES', p.id]) : null;
+    if (!s || !s.title) continue;
     if (s.hi) {
       // 점수가 높은 쪽 문장이 그 사람에게 가도록
       const aIsHi = p.hi === 'A';
@@ -515,13 +527,14 @@ export function pairReport(cardA, cardB, modeId) {
       .sort((x, y) => Math.abs(y.lean) * w[y.k] - Math.abs(x.lean) * w[x.k]);
     const fresh = all.filter((x) => !usedDims.has(x.k));
     const leans = fresh.concat(all.filter((x) => usedDims.has(x.k))).slice(0, 2);
-    if (leans.length === 0) return T.GIFT_SAME;
-    return leans.map((x) => T.GIFTS[x.k][x.lean > 0 ? 'hi' : 'lo']).join(' ');
+    // 둘 다 같은 문장을 받으면 어색하니 변형이 있으면 사람마다 다른 번호로
+    if (leans.length === 0) return F(R.nth(['GIFT_SAME'], ord[me]));
+    return leans.map((x) => F(R.str(['GIFTS', x.k, x.lean > 0 ? 'hi' : 'lo']))).join(' ');
   };
   sections.push({
     id: 'pair-gift', title: T.SECTION.gift.title, emoji: T.SECTION.gift.emoji,
     blocks: [
-      { type: 'p', text: T.GIFT_INTRO[mode] },
+      { type: 'p', text: R.str(['GIFT_INTRO']) },
       {
         type: 'list', style: 'good', items: [
           { title: F('{A이} {B}에게'), text: giftOf('A') },
@@ -534,68 +547,72 @@ export function pairReport(cardA, cardB, modeId) {
   // ⑦ 사주 한 스푼
   const sajuBlocks = [];
   if (snip) {
-    if (typeof snip.oneLiner === 'string' && snip.oneLiner) sajuBlocks.push({ type: 'lead', text: snip.oneLiner });
+    if (typeof snip.oneLiner === 'string' && snip.oneLiner && fresh(snip.oneLiner)) sajuBlocks.push({ type: 'lead', text: snip.oneLiner });
     const restGood = sajuGood.slice(1);
     const restCare = sajuCare.slice(1);
     if (restGood.length) sajuBlocks.push({ type: 'list', style: 'good', items: restGood.map((t) => ({ text: t })) });
     if (restCare.length) sajuBlocks.push({ type: 'list', style: 'warn', items: restCare.map((t) => ({ text: t })) });
-    sajuBlocks.push({ type: 'p', text: T.SAJU_NOTE });
+    sajuBlocks.push({ type: 'p', text: R.str(['SAJU_NOTE']) });
   } else {
-    let text = T.SAJU_NONE;
-    if (sA && !sB) text += ` ${fill(T.SAJU_ONE_MISSING, { X: nameA, Y: nameB })}`;
-    if (sB && !sA) text += ` ${fill(T.SAJU_ONE_MISSING, { X: nameB, Y: nameA })}`;
-    sajuBlocks.push({ type: 'callout', tone: 'info', text });
+    // 렌즈 탭(ps-none)과 다른 변형으로
+    sajuBlocks.push({ type: 'callout', tone: 'info', text: sajuNoneText(R, sA, sB, names, 1) });
   }
   sections.push({ id: 'pair-saju', title: T.SECTION.saju.title, emoji: T.SECTION.saju.emoji, blocks: sajuBlocks });
 
   // ⑧ 둘을 위한 약속 3가지 (가장 큰 마찰·증폭 패턴에서)
+  // 후보 = 공통 원본(PROMISES[패턴][유형]) + 관계 유형 파일의 PROMISES[패턴] 변형. 쌍마다 하나.
   const promises = [];
   for (const p of risks) {
-    const t = T.PROMISES[p.id] && T.PROMISES[p.id][mode];
+    const t = R.pick(R.union(['PROMISES', p.id]), `PROMISES.${p.id}`);
     if (t && promises.length < 3) promises.push({ title: T.PROMISE_LABEL[p.id], text: FO(t, p.hi) });
   }
-  for (const t of T.MODE_PROMISES[mode]) {
+  // 모자라면 관계 유형별 약속 묶음(원본 3개 + MODE_LINES 추가분)에서 쌍마다 다른 순서로
+  for (const t of R.shuffle(R.union(['MODE_PROMISES']), 'MODE_PROMISES')) {
     if (promises.length >= 3) break;
-    if (!promises.some((x) => x.text === t)) promises.push({ text: t });
+    const ft = F(t);
+    if (!promises.some((x) => x.text === ft)) promises.push({ text: ft });
   }
   sections.push({
     id: 'pair-promise', title: T.SECTION.promise.title, emoji: T.SECTION.promise.emoji,
-    blocks: [{ type: 'p', text: T.PROMISE_INTRO }, { type: 'list', style: 'tip', items: promises }],
+    blocks: [{ type: 'p', text: R.str(['PROMISE_INTRO']) }, { type: 'list', style: 'tip', items: promises }],
   });
 
   return {
     comboName: combo.name,
-    chem: { id: chem.id, name: chem.name, emoji: chem.emoji, desc: chem.desc },
+    chem: { id: chem.id, name: chem.name, emoji: chem.emoji, desc: R.str(['CHEM_DESC', chem.id]) || chem.desc },
     tagline,
     tags: tagSet,
     sections,
     lenses: [
-      { id: 'personality', title: '성격 궁합', emoji: '🧩', sections: personalityLens(cardA, cardB, m, mode, names) },
-      { id: 'saju', title: '사주 궁합', emoji: '🔮', sections: sajuLens(sA, sB, names) },
+      { id: 'personality', title: '성격 궁합', emoji: '🧩', sections: personalityLens(cardA, cardB, m, names, R, ord) },
+      { id: 'saju', title: '사주 궁합', emoji: '🔮', sections: sajuSecs },
     ],
   };
 }
 
 // ───────────── 렌즈: 성격 궁합 ─────────────
-function personalityLens(cardA, cardB, m, mode, names) {
+function personalityLens(cardA, cardB, m, names, R, ord) {
   const F = (text, extra) => fill(text, extra ? { ...names, ...extra } : names);
   const out = [];
 
   // 1) 차원별로 나란히
+  let midN = 0; // 둘 다 가운데쯤인 칸 차례
   const items = DIMS.map((d) => {
     const a = m.a[d.id];
     const b = m.b[d.id];
     const pa = posPhrase(a, d);
     const pb = posPhrase(b, d);
     const sit = dimSituation(a, b);
-    const n = T.NOTES[d.id][sit];
+    // 요약 탭 결 지도 한 줄과 다른 변형(한 칸 옆)을 써서 탭끼리 같은 문장이 나오지 않게
+    const n = R.obj(['NOTES', d.id, sit], undefined, 1);
     const hi = a >= b ? 'A' : 'B';
     // 둘 다 같은 쪽이면 한 줄(note)이 이미 "둘 다 … 쪽이에요"로 시작하므로 위치 문장은 생략
     let pos;
     if (sit === 'bothHi' || sit === 'bothLo') pos = '';
-    else if (pa === pb) pos = `둘 다 ${josa(pa, '이에요')}. `;
+    else if (pa === pb) pos = pa === T.POS_WORD.mid ? `${T.POS_BOTH_MID[midN++ % T.POS_BOTH_MID.length]} ` : `둘 다 ${josa(pa, '이에요')}. `;
     else pos = `${F(`{A은} ${pa}, {B은} ${josa(pb, '이에요')}`)}. `;
-    return { title: d.label, text: `${pos}${F(orient(n.note, hi))} ${F(orient(n.more, hi))}` };
+    const more = n.more ? ` ${F(orient(n.more, hi))}` : '';
+    return { title: d.label, text: `${pos}${F(orient(n.note, hi))}${more}` };
   });
   out.push({
     id: 'pl-dims', title: T.SECTION.lensDims.title, emoji: T.SECTION.lensDims.emoji,
@@ -620,27 +637,26 @@ function personalityLens(cardA, cardB, m, mode, names) {
     const axisItems = AX.map(([axis, hiL, loL], i) => {
       const la = codeA[i];
       const lb = codeB[i];
-      const set = T.CODE_AXIS[axis];
       let entry;
       let vars = {};
-      if (la === lb) { same++; entry = la === hiL ? set.sameHi : set.sameLo; }
+      if (la === lb) { same++; entry = R.obj(['CODE_AXIS', axis, la === hiL ? 'sameHi' : 'sameLo']); }
       else {
-        entry = set.diff;
+        entry = R.obj(['CODE_AXIS', axis, 'diff']);
         vars = la === hiL ? { [hiL]: names.A, [loL]: names.B } : { [hiL]: names.B, [loL]: names.A };
       }
       const clA = cardA && cardA.clarity ? cardA.clarity[axis] : null;
       const clB = cardB && cardB.clarity ? cardB.clarity[axis] : null;
       if (typeof clA === 'number' && clA < 15) fuzzy.A.push(la);
       if (typeof clB === 'number' && clB < 15) fuzzy.B.push(lb);
-      return { title: entry.title, text: F(entry.text, vars) };
+      return { title: F(entry.title, vars), text: F(entry.text, vars) };
     });
     const fuzzyLines = ['A', 'B'].filter((x) => fuzzy[x].length)
-      .map((x) => fill(T.CODE_FUZZY, { X: names[x], L: fuzzy[x].join(', ') }));
+      .map((x) => fill(R.nth(['CODE_FUZZY'], ord[x]), { X: names[x], L: fuzzy[x].join(', ') }));
     out.push({
       id: 'pl-code', title: T.SECTION.lensCode.title, emoji: T.SECTION.lensCode.emoji,
       blocks: [
         { type: 'kv', items: [{ k: names.A, v: codeA }, { k: names.B, v: codeB }] },
-        { type: 'lead', text: T.CODE_OVERLAP[same] },
+        { type: 'lead', text: F(R.str(['CODE_OVERLAP', same])) },
         { type: 'list', style: 'plain', items: axisItems },
         ...(fuzzyLines.length ? [{ type: 'p', text: fuzzyLines.join(' ') }] : []),
       ],
@@ -657,15 +673,31 @@ function personalityLens(cardA, cardB, m, mode, names) {
     { type: 'kv', items: [{ k: names.A, v: T.ATTACH_NAME[stA] }, { k: names.B, v: T.ATTACH_NAME[stB] }] },
     {
       type: 'list', style: 'plain', items: [
-        { title: F(`{A} · ${T.ATTACH_NAME[stA]}`), text: `${T.ATTACH_SHORT[stA]}이에요.` },
-        { title: F(`{B} · ${T.ATTACH_NAME[stB]}`), text: `${T.ATTACH_SHORT[stB]}이에요.` },
+        // 같은 스타일이면 두 사람에게 서로 다른 변형이 가도록
+        { title: F(`{A} · ${T.ATTACH_NAME[stA]}`), text: shortLine(R.nth(['ATTACH_SHORT', stA], stA === stB ? ord.A : 0)) },
+        { title: F(`{B} · ${T.ATTACH_NAME[stB]}`), text: shortLine(R.nth(['ATTACH_SHORT', stB], stA === stB ? ord.B : 0)) },
       ],
     },
-    { type: 'p', text: F(T.ATTACH_COMBO[key], vars) },
-    { type: 'callout', tone: m.chase ? 'warn' : 'info', text: T.ATTACH_MODE_LINE[mode] },
+    { type: 'p', text: F(R.str(['ATTACH_COMBO', key]), vars) },
+    { type: 'callout', tone: m.chase ? 'warn' : 'info', text: F(R.str(['ATTACH_MODE_LINE'])) },
   ];
   out.push({ id: 'pl-attach', title: T.SECTION.lensAttach.title, emoji: T.SECTION.lensAttach.emoji, blocks: attachBlocks });
   return out;
+}
+
+// ATTACH_SHORT는 '…편' 같은 명사 끝 말(→ '…편이에요.')이거나, 이미 끝난 문장일 수 있다
+function shortLine(t) {
+  const s = String(t || '').trim();
+  if (!s) return '';
+  return /[.!?]$/.test(s) ? s : `${josa(s, '이에요')}.`;
+}
+
+/** 사주가 없을 때 안내 (둘 중 한 명만 넣었으면 누구 것만 남았는지까지). k: 변형 번호 밀기(요약 탭 1, 렌즈 탭 0) */
+function sajuNoneText(R, sA, sB, names, k = 0) {
+  let text = R.nth(['SAJU_NONE'], k);
+  if (sA && !sB) text += ` ${fill(R.nth(['SAJU_ONE_MISSING'], k), { X: names.A, Y: names.B })}`;
+  if (sB && !sA) text += ` ${fill(R.nth(['SAJU_ONE_MISSING'], k), { X: names.B, Y: names.A })}`;
+  return text;
 }
 
 function validCode(c) {
@@ -673,21 +705,63 @@ function validCode(c) {
 }
 
 // ───────────── 렌즈: 사주 궁합 ─────────────
-function sajuLens(sA, sB, names) {
-  const secs = sA && sB ? safeCall(() => sajuPairSections(sA, sB, names)) : null;
+function sajuLens(sA, sB, names, mode, seed, R, cardA, cardB) {
+  const secs = sA && sB ? safeCall(() => sajuPairSections(sA, sB, names, { mode, seed })) : null;
+  let out;
   if (Array.isArray(secs) && secs.length) {
-    const hasNote = JSON.stringify(secs).includes('재미');
-    if (hasNote) return secs;
-    return secs.concat([{
+    // 마지막 '사주가 건네는 한마디'에 안내 callout이 이미 있다
+    const hasNote = secs.some((x) => x.id === 'sp-tips' && x.blocks.some((b) => b.type === 'callout')) || JSON.stringify(secs).includes('재미');
+    out = hasNote ? secs : secs.concat([{
       id: 'ps-note', title: '읽기 전에', emoji: '🔖',
-      blocks: [{ type: 'callout', tone: 'info', text: '사주는 재미로 읽는 해석의 언어이고, 성격 궁합 계산에는 들어가지 않아요.' }],
+      blocks: [{ type: 'callout', tone: 'info', text: R.str(['SAJU_LENS_NOTE']) }],
     }]);
+  } else {
+    out = [{
+      id: 'ps-none', title: T.SAJU_LENS_NONE_TITLE, emoji: '🔒',
+      blocks: [{ type: 'callout', tone: 'info', text: sajuNoneText(R, sA, sB, names) }],
+    }];
   }
-  let text = T.SAJU_NONE;
-  if (sA && !sB) text += ` ${fill(T.SAJU_ONE_MISSING, { X: names.A, Y: names.B })}`;
-  if (sB && !sA) text += ` ${fill(T.SAJU_ONE_MISSING, { X: names.B, Y: names.A })}`;
-  return [{
-    id: 'ps-none', title: T.SAJU_LENS_NONE_TITLE, emoji: '🔒',
-    blocks: [{ type: 'callout', tone: 'info', text }],
-  }];
+  // 두 이름의 소리: 생년월일이 없어도 이름은 있으니 사주 유무와 상관없이 붙인다 (한글 이름이 아니면 빈 배열 → 생략)
+  const nameSec = nameSection(cardA, cardB, mode, seed, names, R);
+  return nameSec ? out.concat([nameSec]) : out;
+}
+
+/** '두 이름의 소리' 섹션 (nameMatch.pairNameBlocks). kv의 k·v까지 이름 토큰을 채운다. */
+function nameSection(cardA, cardB, mode, seed, names, R) {
+  const nA = String((cardA && cardA.nickname) || '').trim();
+  const nB = String((cardB && cardB.nickname) || '').trim();
+  if (!nA || !nB) return null;
+  const blocks = safeCall(() => pairNameBlocks(nA, nB, mode, String(seed)));
+  if (!Array.isArray(blocks) || !blocks.length) return null;
+  const filled = fillBlocks(blocks, names);
+  if (!filled.some((b) => b.type === 'callout')) filled.push({ type: 'callout', tone: 'info', text: R.str(['NAME_NOTE']) });
+  return { id: 'ps-name', title: '두 이름의 소리', emoji: '🎵', subtitle: R.str(['NAME_SUBTITLE']), blocks: filled };
+}
+
+// 블록 안 글자 칸(text, title, k, v, a, b, tip, note)에 이름 토큰 채우기
+const FILL_KEYS = new Set(['text', 'title', 'k', 'v', 'a', 'b', 'tip', 'note', 'label']);
+function fillBlocks(x, names) {
+  if (Array.isArray(x)) return x.map((y) => fillBlocks(y, names));
+  if (x && typeof x === 'object') {
+    const o = {};
+    for (const [k, v] of Object.entries(x)) o[k] = typeof v === 'string' ? (FILL_KEYS.has(k) ? fill(v, names) : v) : fillBlocks(v, names);
+    return o;
+  }
+  return x;
+}
+
+/** 블록에서 보이는 글(kv 사실 표기·결 지도 막대는 빼고) */
+function blockTexts(blocks) {
+  const out = [];
+  for (const b of blocks || []) {
+    if (!b || b.type === 'kv' || b.type === 'meter') continue;
+    if (typeof b.text === 'string') out.push(b.text);
+    if (Array.isArray(b.items)) for (const it of b.items) if (it && typeof it.text === 'string') out.push(it.text);
+    for (const k of ['a', 'b', 'tip']) if (typeof b[k] === 'string') out.push(b[k]);
+  }
+  return out;
+}
+/** 문장 단위로 쪼개기 (12자 미만 조각은 빼고) */
+function sentencesOf(t) {
+  return String(t || '').replace(/\*\*/g, '').split(/(?<=[.?!])\s+/).map((x) => x.trim()).filter((x) => x.length >= 12);
 }

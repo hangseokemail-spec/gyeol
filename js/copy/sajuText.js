@@ -3,7 +3,9 @@
 // - buildSnippets(saju): 통합 보고서에 녹일 문장 (토큰 그대로)
 // - buildSelfSections(saju): 렌즈별 '사주' 탭 섹션 (토큰 그대로, saju.js가 이름을 채움)
 // 이 파일은 saju.js를 가져오지 않는다(순환 참조 방지). 필요한 작은 표는 여기에 따로 둔다.
-import { josa } from '../util/text.js';
+// 문장 변형은 sajuMore.js에 있다. 사주 값으로 만든 시드로 고르므로 같은 사주 → 늘 같은 문장.
+import { josa, hashStr } from '../util/text.js';
+import { SAJU_MORE as M } from './sajuMore.js';
 
 export const EL_COLOR = { 목: '#3F8F5E', 화: '#E0583F', 토: '#C69447', 금: '#9AA3B2', 수: '#2E5A8C' };
 export const EL_HANJA = { 목: '木', 화: '火', 토: '土', 금: '金', 수: '水' };
@@ -44,7 +46,7 @@ export const DAY_MASTERS = {
       { title: '굽히기 어려움', text: '계획을 바꾸자는 말이 내 방식을 부정하는 말처럼 들릴 때가 있어요. 방향만 같으면 길은 여러 개라고 생각해 보세요.' },
       { title: '혼자 짊어지기', text: '"내가 하는 게 빠르지" 하다가 일이 한쪽으로 몰려요. 가지를 나눠 주면 숲이 커져요.' },
     ],
-    work: '일할 때는 판을 처음 까는 역할에서 빛나요. 남이 짜 둔 틀을 따라가기보다 내가 기둥을 세우는 일이 손에 맞아요.',
+    work: '일할 때는 맨 처음 터를 닦는 역할에서 빛나요. 남이 짜 둔 틀을 따라가기보다 내가 기둥을 세우는 일이 손에 맞아요.',
     relation: '사람들 사이에서는 듬직한 맏이 역할을 맡기 쉬워요. 걱정이 조언으로, 조언이 잔소리로 넘어가는 선만 살짝 조심하면 돼요.',
     stress: '티를 안 내고 꼿꼿하게 버티다가 어느 날 툭 부러지는 쪽이라, 기댈 곳을 미리 정해 두면 좋아요.',
   },
@@ -66,7 +68,7 @@ export const DAY_MASTERS = {
       { title: '돌려 말하기', text: '원하는 걸 너무 돌려 말하다 상대가 못 알아듣는 일이 생겨요. 가끔은 직진도 괜찮아요.' },
       { title: '옆 화분 신경 쓰기', text: '남의 속도와 나를 자꾸 견주게 돼요. 풀꽃은 큰 나무와 피는 시기가 달라요.' },
     ],
-    work: '일할 때는 사람과 사람 사이를 잇고, 막힌 데를 돌아갈 길을 찾는 역할에 강해요. 큰 판을 짜기보다 이미 있는 판을 살려 내는 손이에요.',
+    work: '일할 때는 사람과 사람 사이를 잇고, 막힌 데를 돌아갈 길을 찾는 역할에 강해요. 큰 틀을 새로 짜기보다 이미 있는 것을 살려 내는 손이에요.',
     relation: '관계에서는 상대 기분을 빨리 알아채고 맞춰 주는 편이에요. 맞춰 준 만큼 알아주길 은근히 기다리니, 서운함은 쌓기 전에 말로 꺼내 보세요.',
     stress: '겉으로는 웃으면서 속으로 덩굴처럼 생각이 엉켜요. 믿는 사람 한 명에게 털어놓는 것만으로도 많이 풀려요.',
   },
@@ -85,7 +87,7 @@ export const DAY_MASTERS = {
       { title: '뒤끝 없음', text: '화가 나도 금방 개요. 어제 다툰 일을 오늘 웃으며 꺼낼 수 있는 사람이에요.' },
     ],
     warn: [
-      { title: '용두사미 주의', text: '시작은 화끈한데 마무리에서 힘이 빠질 때가 있어요. 마감 사흘 전 점검 알람을 걸어 두세요.' },
+      { title: '용두사미 주의', text: '시작은 화끈한데 마무리에서 힘이 빠질 때가 있어요. 일의 한가운데쯤에 "지금 어디까지 왔나" 돌아보는 날을 하나 정해 두세요.' },
       { title: '입이 생각보다 빠름', text: '떠오른 말이 정리되기 전에 먼저 나가요. 발표나 면접 같은 자리에선 한 박자 쉬고 말해 보세요.' },
     ],
     work: '일할 때는 앞에 나서서 사람을 움직이는 역할이 잘 맞아요. 발표, 첫 미팅, 분위기 띄우기는 맡겨 두면 알아서 해요. 대신 같은 일만 반복되면 빛이 금방 바래요.',
@@ -132,7 +134,7 @@ export const DAY_MASTERS = {
       { title: '느린 시동', text: '변화가 오면 한 박자 늦게 움직여요. 급한 일은 "일단 반만 해 보기"로 시동을 걸어 보세요.' },
       { title: '산사태 주의', text: '괜찮다, 괜찮다 하다가 한꺼번에 무너질 때가 있어요. 작은 불만도 그때그때 흘려보내 주세요.' },
     ],
-    work: '일할 때는 판을 안정시키는 역할이 잘 맞아요. 여러 사람 의견을 모아 정리하고, 흔들리는 일정을 붙잡아 두는 데 강해요.',
+    work: '일할 때는 팀의 바닥을 단단히 다지는 역할이 잘 맞아요. 여러 사람 의견을 모아 정리하고, 흔들리는 일정을 붙잡아 두는 데 강해요.',
     relation: '관계에서는 말보다 곁에 있어 주는 걸로 마음을 보여요. 표현이 적어 상대가 불안해할 수 있으니, 가끔은 마음을 소리 내어 말해 주세요.',
     stress: '말이 더 없어지고 움직임이 줄어요. 산책처럼 몸을 천천히 움직이는 활동이 굳은 땅을 풀어 줘요.',
   },
@@ -191,7 +193,7 @@ export const DAY_MASTERS = {
     ],
     good: [
       { title: '남다른 감각', text: '옷, 공간, 문장. 뭐든 {N} 손을 거치면 한 끗이 달라져요.' },
-      { title: '마무리 완성도', text: '다들 "이 정도면 됐지" 할 때 마지막 1%를 채우는 사람이에요.' },
+      { title: '마무리 완성도', text: '다들 "이 정도면 됐지" 할 때 마지막 작은 빈틈까지 채우는 사람이에요.' },
       { title: '깔끔한 정리', text: '복잡한 상황을 군더더기 없이 정리해서 말해 줘요.' },
     ],
     warn: [
@@ -217,7 +219,7 @@ export const DAY_MASTERS = {
       { title: '임기응변', text: '계획이 틀어져도 "그럼 이렇게 하자"가 바로 나와요.' },
     ],
     warn: [
-      { title: '마무리가 졸졸', text: '생각은 바다만큼 넓은데 마감은 개울처럼 졸졸 흐를 때가 있어요. 꼼꼼한 사람과 짝을 지어 보세요.' },
+      { title: '마무리가 졸졸', text: '생각은 바다만큼 넓은데 마무리는 개울처럼 졸졸 흐를 때가 있어요. 꼼꼼한 사람과 짝을 지어 보세요.' },
       { title: '바닥이 안 보임', text: '넓고 깊어서 속을 다 보여 주지 않아요. 가까운 사람은 그게 섭섭할 때가 있어요.' },
     ],
     work: '일할 때는 전체 흐름을 읽고 방향을 정하는 역할이 잘 맞아요. 세부 일정 관리는 꼼꼼한 사람에게 맡기면 날개를 달아요.',
@@ -242,7 +244,7 @@ export const DAY_MASTERS = {
       { title: '생각 과부하', text: '잠들기 전 오늘 나눈 대화를 처음부터 다시 돌려 볼 때가 많아요. 생각은 메모장에 맡기고 주무세요.' },
       { title: '속내 감추기', text: '괜찮다고 해 놓고 속으로는 다른 날씨일 때가 있어요. 가까운 사람에겐 일기 예보를 해 주세요.' },
     ],
-    work: '일할 때는 사람의 마음을 읽어야 하는 일, 아이디어를 내는 일에서 강해요. 앞에 나서기보다 뒤에서 판을 바꾸는 기획 쪽 손이에요.',
+    work: '일할 때는 사람의 마음을 읽어야 하는 일, 아이디어를 내는 일에서 강해요. 앞에 나서기보다 뒤에서 방향을 슬쩍 트는 기획 쪽 손이에요.',
     relation: '관계에서는 상대에 맞춰 모양을 바꾸는 물 같아요. 같이 있으면 편하다는 말을 자주 듣지만, 정작 내 마음은 뒤로 미루기 쉬워요.',
     stress: '생각이 밤새 내리는 비처럼 그치질 않아요. 생각을 글로 쏟아 내거나 아예 일찍 자 버리는 것이 의외로 잘 들어요.',
   },
@@ -344,7 +346,7 @@ const LACK = {
   },
   금: {
     keyword: '정 많은 사람',
-    desc: '쇠 기운이 적어요. 정이 많아 맺고 끊기가 어렵고, "아니요"를 말하는 데 용기가 필요해요. 결정을 미루다 마감이 대신 결정해 주는 일이 생기곤 해요.',
+    desc: '쇠 기운이 적어요. 정이 많아 맺고 끊기가 어렵고, "아니요"를 말하는 데 용기가 필요해요. 결정을 미루다 시간이 대신 결정해 버리는 일이 생기곤 해요.',
     tips: [
       { title: '색', text: '흰색, 은색, 회색처럼 깔끔한 색이 마음을 정리해 줘요.' },
       { title: '때', text: '가을과 저녁이 쇠의 시간이에요. 하루 정리와 결정은 저녁에 해 보세요.' },
@@ -434,7 +436,7 @@ const GROUP = {
   관성: {
     label: '관성 · 책임과 규칙',
     high: '규칙과 책임의 기운(관성)이 많아요. 약속 시간 10분 전에 도착하고, 맡은 일은 어떻게든 해내요. 남의 평가를 의식하는 만큼 스스로를 다그치기도 해요.',
-    low: '규칙에 얽매이지 않는 자유로운 쪽이에요. 대신 마감은 남이 정해 줄 때 더 잘 지켜지니, 일부러 약속을 걸어 두세요.',
+    low: '규칙에 얽매이지 않는 자유로운 쪽이에요. 대신 기한은 남이 정해 줄 때 더 잘 지켜지니, 일부러 약속을 걸어 두세요.',
     work: '십성으로는 책임의 기운(관성)이 가장 커서, 체계가 잡힌 조직이나 책임이 분명한 자리에서 믿음을 얻어요.',
   },
   인성: {
@@ -510,45 +512,83 @@ const jo = (word, kind) => josa(word, kind).slice(String(word).length);
 const dmOf = (s) => DAY_MASTERS[s.dayGan] || DAY_MASTERS['丙'];
 export const dayImage = (s) => dmOf(s).images[s.season] || dmOf(s).base;
 
-function daewoonInfo(s) {
+function daewoonInfo(s, sd = 0) {
   const d = s.daewoon;
   if (!d || !d.gan) return null;
   const group = groupOf(s.dayGan, d.gan);
   const el = d.element || GAN_EL[d.gan];
-  let elLine = '';
-  if ((s.lack || []).includes(el)) elLine = `마침 모자란 ${EL_THING[el]} 기운이 채워지는 때라 반가운 흐름이에요.`;
-  else if ((s.excess || []).includes(el)) elLine = `이미 넘치는 ${EL_THING[el]} 기운이 더해지는 때라, 힘 조절이 이 10년의 숙제예요.`;
-  else if (el === s.dayElement) elLine = `일간과 같은 ${EL_THING[el]} 기운이라 내 색이 더 진해지는 때예요.`;
-  else if (GEN[el] === s.dayElement) elLine = `${EL_THING[el]} 기운이 ${EL_THING[s.dayElement]}인 {N을} 키워 주는 때라 기댈 곳이 생기기 쉬워요.`;
-  else if (GEN[s.dayElement] === el) elLine = `내 ${EL_THING[s.dayElement]} 기운이 ${EL_THING[el]} 쪽으로 흘러 나가는 때라, 쓰는 힘만큼 쉬는 시간도 챙겨야 해요.`;
-  else if (group === '재성') elLine = `${EL_THING[el]} 기운을 내가 다루는 때라, 손을 뻗는 만큼 거둘 것이 생겨요.`;
-  else elLine = `${EL_THING[el]} 기운이 나를 다듬는 때라, 조금 빡빡해도 지나고 나면 그만큼 단단해져 있어요.`;
+  const th = EL_THING[el], me = EL_THING[s.dayElement];
+  let lines;
+  if ((s.lack || []).includes(el)) lines = [`마침 모자란 ${th} 기운이 채워지는 때라 반가운 흐름이에요.`, `오래 아쉬웠던 ${th} 기운이 들어오는 때라, 비어 있던 자리가 채워지는 반가운 흐름이에요.`];
+  else if ((s.excess || []).includes(el)) lines = [`이미 넘치는 ${th} 기운이 더해지는 때라, 힘 조절이 이 10년의 숙제예요.`, `원래 많던 ${th} 기운이 한 겹 더 쌓이는 때라, 넘치지 않게 덜어 내는 지혜가 필요해요.`];
+  else if (el === s.dayElement) lines = [`일간과 같은 ${th} 기운이라 내 색이 더 진해지는 때예요.`, `일간과 같은 ${th} 기운이 들어와, {N의} 원래 모습이 더 또렷하게 드러나는 때예요.`];
+  else if (GEN[el] === s.dayElement) lines = [`${th} 기운이 ${me}인 {N을} 키워 주는 때라 기댈 곳이 생기기 쉬워요.`, `${th} 기운이 ${me}인 {N을} 뒤에서 받쳐 주는 때라, 도움의 손길을 만나기 쉬워요.`];
+  else if (GEN[s.dayElement] === el) lines = [`내 ${me} 기운이 ${th} 쪽으로 흘러 나가는 때라, 쓰는 힘만큼 쉬는 시간도 챙겨야 해요.`, `내 ${me} 기운이 ${th} 쪽으로 쏟아지는 때라, 바쁘게 내놓는 만큼 쉬어 가는 시간도 꼭 챙겨야 해요.`];
+  else if (group === '재성') lines = [`${th} 기운을 내가 다루는 때라, 손을 뻗는 만큼 거둘 것이 생겨요.`, `${th} 기운을 내가 다스리는 때라, 애쓴 만큼 손에 잡히는 결과가 생겨요.`];
+  else lines = [`${th} 기운이 나를 다듬는 때라, 조금 빡빡해도 지나고 나면 그만큼 단단해져 있어요.`, `${th} 기운이 나를 단련하는 때라, 힘든 순간이 있어도 지나고 나면 한층 단단해져 있어요.`];
+  const elLine = vone(sd, 'dwEl', lines);
   const ko = d.ko || (GAN_KO[d.gan] + ZHI_KO[d.zhi]);
-  return { group, el, ko, label: `${ko}(${d.gan}${d.zhi}) 대운`, range: `${d.from}~${d.to}년`, elLine, ...DAEWOON[group] };
+  const base = DAEWOON[group];
+  const more = M.DAEWOON[group] || {};
+  return {
+    group, el, ko, label: `${ko}(${d.gan}${d.zhi}) 대운`, range: `${d.from}~${d.to}년`, elLine,
+    short: base.short,
+    long: vpick(sd, 'dwLong', base.long, more.long),
+    tip: vpick(sd, 'dwTip', base.tip, more.tip),
+  };
 }
+
+/* ───────────────────── 변형 고르기 ───────────────────── */
+
+function fmix32(h) {
+  h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b);
+  h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35);
+  h ^= h >>> 16;
+  return h >>> 0;
+}
+/** 사주 공개값으로 만든 시드 (생년월일은 쓰지 않는다) */
+const sajuSeed = (s) => hashStr(JSON.stringify([s.dayGan, s.dayZhi, s.yearZhi, s.season, s.elements, s.tenGods, s.strength, s.excess, s.lack, s.daewoon && [s.daewoon.gan, s.daewoon.zhi, s.daewoon.from]]));
+/** [원래, ...변형] 가운데 하나 */
+function vpick(sd, salt, base, more) {
+  const arr = [base, ...(more || [])].filter((x) => x != null && x !== '');
+  if (arr.length <= 1) return arr[0];
+  return arr[fmix32(hashStr(`${sd}:${salt}`)) % arr.length];
+}
+/** 변형 배열 하나에서 고르기 */
+const vone = (sd, salt, arr) => vpick(sd, salt, arr[0], arr.slice(1));
+/** 목록: 자리마다 [원래 항목, ...변형 항목] 가운데 하나 */
+const vlist = (sd, salt, list, alts) => list.map((it, i) => vpick(sd, `${salt}#${i}`, it, alts && alts[i]));
+const dmKey = (s) => (DAY_MASTERS[s.dayGan] ? s.dayGan : '丙');
 
 /* ───────────────────── 통합 보고서용 문장 ───────────────────── */
 
 export function buildSnippets(s) {
+  const sd = sajuSeed(s);
   const dm = dmOf(s);
-  const st = STRENGTH[s.strength] || STRENGTH.중화;
+  const dx = M.DM[dmKey(s)] || {};
+  const stKey = STRENGTH[s.strength] ? s.strength : '중화';
+  const st = STRENGTH[stKey];
+  const sx = M.STRENGTH[stKey] || {};
   const tops = topOf(s.tenGods || {}, GROUP_KEYS);
   const ex = (s.excess || [])[0], lk = (s.lack || [])[0];
   const kw = [...dm.keywords.slice(0, 3), st.keyword];
   if (ex) kw.push(EXCESS[ex].keyword); else if (lk) kw.push(LACK[lk].keyword);
   const keywords = [...new Set(kw)].slice(0, 5);
 
-  const stressTail = ex ? EXCESS[ex].stress : lk ? LACK[lk].stress : st.stress;
-  const dw = daewoonInfo(s);
-  const future = st.future + (dw ? ` 지금 ${dw.range}은 ${dw.label}으로, ${dw.short} ${dw.elLine}` : '');
+  const stressTail = ex ? vpick(sd, 'exStress', EXCESS[ex].stress, (M.EXCESS[ex] || {}).stress)
+    : lk ? vpick(sd, 'lkStress', LACK[lk].stress, (M.LACK[lk] || {}).stress)
+      : vpick(sd, 'stStress', st.stress, sx.stress);
+  const dw = daewoonInfo(s, sd);
+  const future = vpick(sd, 'stFuture', st.future, sx.future) + (dw ? ` 지금 ${dw.range}은 ${dw.label}으로, ${dw.short} ${dw.elLine}` : '');
+  const gx = M.GROUP[tops[0]] || {};
 
   return {
-    oneLiner: dm.one,
+    oneLiner: vpick(sd, 'dmOne', dm.one, dx.one),
     image: dayImage(s),
     keywords,
-    work: `${dm.work} ${GROUP[tops[0]].work}`,
-    relation: `${dm.relation} ${st.relation}`,
-    stress: `사주로 보면 {N은} 스트레스를 받을 때 ${dm.stress} ${stressTail}`,
+    work: `${vpick(sd, 'dmWork', dm.work, dx.work)} ${vpick(sd, 'grWork', GROUP[tops[0]].work, gx.work)}`,
+    relation: `${vpick(sd, 'dmRel', dm.relation, dx.relation)} ${vpick(sd, 'stRel', st.relation, sx.relation)}`,
+    stress: `사주로 보면 {N은} 스트레스를 받을 때 ${vpick(sd, 'dmStress', dm.stress, dx.stress)} ${stressTail}`,
     future,
   };
 }
@@ -556,9 +596,19 @@ export function buildSnippets(s) {
 /* ───────────────────── 렌즈별 '사주' 탭 섹션 ───────────────────── */
 
 export function buildSelfSections(s) {
+  const sd = sajuSeed(s);
   const dm = dmOf(s);
+  const dx = M.DM[dmKey(s)] || {};
   const img = dayImage(s);
-  const st = STRENGTH[s.strength] || STRENGTH.중화;
+  const stKey = STRENGTH[s.strength] ? s.strength : '중화';
+  const st = STRENGTH[stKey];
+  const sx = M.STRENGTH[stKey] || {};
+  const dmShort = dm.name.slice(0, 2);
+  const imgCallout = vone(sd, 'dmImg', [
+    `${s.season}에 태어난 ${josa(dmShort, '이라')}서, {N의} 그림은 '${img}'${jo(img, '이에요')}.`,
+    `계절까지 더해 그려 보면 {N은} '${img}'${jo(img, '이에요')}. ${s.season}에 만난 ${dmShort}의 모습이에요.`,
+    `같은 ${josa(dmShort, '이라')}도 계절마다 모습이 달라요. ${s.season}에 태어난 {N의} 그림은 '${img}' 쪽이에요.`,
+  ]);
   const els = s.elements || {};
   const sections = [];
 
@@ -567,15 +617,14 @@ export function buildSelfSections(s) {
     id: 'saju-daymaster',
     title: `일간 이야기: ${dm.name}`,
     emoji: dm.emoji,
-    subtitle: '태어난 날의 천간(일간)은 사주에서 \'나 자신\'을 뜻해요.',
+    subtitle: vone(sd, 'dmSub', M.DM_SUBTITLE),
     blocks: [
-      { type: 'lead', text: dm.one },
-      { type: 'p', text: dm.story[0] },
-      { type: 'p', text: dm.story[1] },
+      { type: 'lead', text: vpick(sd, 'dmOne', dm.one, dx.one) },
+      ...vlist(sd, 'dmStory', dm.story, dx.story).map((t) => ({ type: 'p', text: t })),
       { type: 'tags', items: dm.keywords },
-      { type: 'list', style: 'good', items: dm.good },
-      { type: 'list', style: 'warn', items: dm.warn },
-      { type: 'callout', tone: 'fun', text: `${s.season}에 태어난 ${josa(dm.name.slice(0, 2), '이라')}서, {N의} 그림은 '${img}'${jo(img, '이에요')}.` },
+      { type: 'list', style: 'good', items: vlist(sd, 'dmGood', dm.good, dx.good) },
+      { type: 'list', style: 'warn', items: vlist(sd, 'dmWarn', dm.warn, dx.warn) },
+      { type: 'callout', tone: 'fun', text: imgCallout },
     ],
   });
 
@@ -618,16 +667,26 @@ export function buildSelfSections(s) {
   const exBlocks = [];
   // 둘씩 있으면 두 번째 기운은 팁을 두 개만 (화면이 너무 길어지지 않게)
   (s.excess || []).forEach((e, i) => {
-    exBlocks.push({ type: 'p', text: `**넘치는 기운: ${elName(e)}** ${EXCESS[e].desc}` });
-    exBlocks.push({ type: 'list', style: 'tip', items: i ? EXCESS[e].tips.slice(0, 2) : EXCESS[e].tips });
+    const mx = M.EXCESS[e] || {};
+    const tips = vlist(sd, `exTips${e}`, EXCESS[e].tips, mx.tips);
+    exBlocks.push({ type: 'p', text: `**넘치는 기운: ${elName(e)}** ${vpick(sd, `exDesc${e}`, EXCESS[e].desc, mx.desc)}` });
+    exBlocks.push({ type: 'list', style: 'tip', items: i ? tips.slice(0, 2) : tips });
   });
   (s.lack || []).forEach((e, i) => {
-    exBlocks.push({ type: 'p', text: `**모자란 기운: ${elName(e)}** ${LACK[e].desc}` });
-    exBlocks.push({ type: 'list', style: 'tip', items: i ? [LACK[e].tips[0], LACK[e].tips[2]] : LACK[e].tips });
+    const mx = M.LACK[e] || {};
+    const tips = vlist(sd, `lkTips${e}`, LACK[e].tips, mx.tips);
+    exBlocks.push({ type: 'p', text: `**모자란 기운: ${elName(e)}** ${vpick(sd, `lkDesc${e}`, LACK[e].desc, mx.desc)}` });
+    exBlocks.push({ type: 'list', style: 'tip', items: i ? [tips[0], tips[2]] : tips });
   });
   if (!exBlocks.length) {
-    exBlocks.push({ type: 'p', text: `30%를 넘게 넘치는 기운도, 7% 아래로 비는 기운도 없어요. 특별히 채우거나 덜어 낼 것 없이, 지금 가장 적은 ${EL_THING[low]} 기운(${els[low]}%)만 가끔 챙겨 주면 돼요.` });
-    exBlocks.push({ type: 'list', style: 'tip', items: [LACK[low].tips[0], LACK[low].tips[2]] });
+    const lowT = `${EL_THING[low]} 기운(${els[low]}%)`;
+    exBlocks.push({ type: 'p', text: vone(sd, 'noEx', [
+      `30%를 넘게 넘치는 기운도, 7% 아래로 비는 기운도 없어요. 특별히 채우거나 덜어 낼 것 없이, 지금 가장 적은 ${lowT}만 가끔 챙겨 주면 돼요.`,
+      `크게 넘치거나 비어 있는 기운이 없는 사주예요(30% 넘는 기운도, 7% 아래인 기운도 없어요). 굳이 하나를 고르자면 가장 적은 ${lowT}을 가끔 보태 주는 정도면 충분해요.`,
+      `다섯 기운 중 어느 것도 지나치게 많거나 적지 않아요. 그래도 가장 작은 ${lowT}을 아래 방법으로 조금씩 채워 주면 더 든든해져요.`,
+    ]) });
+    const tips = vlist(sd, `lkTips${low}`, LACK[low].tips, (M.LACK[low] || {}).tips);
+    exBlocks.push({ type: 'list', style: 'tip', items: [tips[0], tips[2]] });
   }
   sections.push({ id: 'saju-balance', title: '넘치는 기운, 모자란 기운', emoji: '⚖️', blocks: exBlocks });
 
@@ -639,17 +698,17 @@ export function buildSelfSections(s) {
   const lowGroups = GROUP_KEYS.filter((g) => (tg[g] || 0) <= 5);
   const godBlocks = [
     { type: 'bars', items: GROUP_KEYS.map((g) => ({ label: GROUP[g].label, value: tg[g] || 0 })) },
-    { type: 'p', text: GROUP[g1].high },
+    { type: 'p', text: vpick(sd, 'grHigh', GROUP[g1].high, (M.GROUP[g1] || {}).high) },
     { type: 'p', text: `두 번째는 ${g2}(${tg[g2] || 0}%)이에요. ${g1}과 ${g2}, 두 묶음이 앞장선 사주는 ${combo}` },
   ];
   if (lowGroups.length) {
-    godBlocks.push({ type: 'p', text: lowGroups.map((g, i) => `${i ? `${g}도` : `반대로 ${g}은`} ${tg[g] ? `${tg[g]}%로 적어요` : '거의 없어요'}. ${GROUP[g].low}`).join(' ') });
+    godBlocks.push({ type: 'p', text: lowGroups.map((g, i) => `${i ? `${g}도` : `반대로 ${g}은`} ${tg[g] ? `${tg[g]}%로 적어요` : '거의 없어요'}. ${vpick(sd, `grLow${g}`, GROUP[g].low, (M.GROUP[g] || {}).low)}`).join(' ') });
   }
   sections.push({
     id: 'saju-tengods',
     title: '십성 균형',
     emoji: '🧩',
-    subtitle: '일간과 나머지 글자의 관계를 다섯 묶음으로 나눴어요.',
+    subtitle: vone(sd, 'tgSub', M.TENGOD_SUBTITLE),
     blocks: godBlocks,
   });
 
@@ -659,9 +718,9 @@ export function buildSelfSections(s) {
     title: `${s.strength}한 사주`.replace('중화한', '중화의'),
     emoji: s.strength === '신강' ? '🌲' : s.strength === '신약' ? '🌱' : '🌗',
     blocks: [
-      { type: 'lead', text: st.lead },
-      { type: 'p', text: st.desc },
-      { type: 'list', style: 'tip', items: st.tips },
+      { type: 'lead', text: vpick(sd, 'stLead', st.lead, sx.lead) },
+      { type: 'p', text: vpick(sd, 'stDesc', st.desc, sx.desc) },
+      { type: 'list', style: 'tip', items: vlist(sd, 'stTips', st.tips, sx.tips) },
     ],
   });
 
@@ -673,13 +732,13 @@ export function buildSelfSections(s) {
     emoji: '🐾',
     blocks: [
       { type: 'kv', items: [{ k: '띠', v: `${s.zodiac}띠(${s.yearZhiKo}${s.yearZhi ? `·${s.yearZhi}` : ''})` }, { k: '태어난 계절', v: s.season }, { k: '일지', v: `${s.dayZhiKo}(${s.dayZhi})` }] },
-      { type: 'p', text: `${ZODIAC[s.zodiac] || ''} 다만 띠는 같은 해에 태어난 사람이 모두 같아서, 성격 이야기는 일간 쪽을 더 믿어 주세요.` },
-      { type: 'p', text: `${s.season}에 태어난 ${josa(dm.name.slice(0, 2), '은')} ${rel ? SEASON_REL[rel] : ''}`.trim() },
+      { type: 'p', text: `${vpick(sd, 'zodiac', ZODIAC[s.zodiac] || '', M.ZODIAC[s.zodiac])} ${vone(sd, 'zodiacTail', M.ZODIAC_TAIL)}`.trim() },
+      { type: 'p', text: `${s.season}에 태어난 ${josa(dmShort, '은')} ${rel ? vpick(sd, 'seasonRel', SEASON_REL[rel], M.SEASON_REL[rel]) : ''}`.trim() },
     ],
   });
 
   // ⑦ 지금의 대운
-  const dw = daewoonInfo(s);
+  const dw = daewoonInfo(s, sd);
   if (dw) {
     sections.push({
       id: 'saju-daewoon',
@@ -697,12 +756,12 @@ export function buildSelfSections(s) {
       id: 'saju-daewoon',
       title: '지금의 대운',
       emoji: '🧭',
-      blocks: [{ type: 'p', text: '대운은 10년 단위로 바뀌는 큰 흐름인데, 성별을 고르지 않았거나 아직 첫 대운이 시작되기 전이라 비워 뒀어요. 출생 정보에서 성별을 고르면 지금 10년의 분위기를 볼 수 있어요.' }],
+      blocks: [{ type: 'p', text: vone(sd, 'dwNone', M.DAEWOON_NONE) }],
     });
   }
 
   // 맨 끝 안내 한 번
-  sections[sections.length - 1].blocks.push({ type: 'callout', tone: 'info', text: '사주는 재미로 읽는 해석의 언어예요. 성향 점수 계산에는 들어가지 않아요.' });
+  sections[sections.length - 1].blocks.push({ type: 'callout', tone: 'info', text: vone(sd, 'endCallout', M.END_CALLOUT) });
 
   return sections;
 }

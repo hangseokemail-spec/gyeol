@@ -10,8 +10,10 @@ const zhiName = (z) => `${ZHI_KO[z] || ''}(${z})`;
 
 /** {X…}/{Y…} 같은 역할 토큰을 실제 {A…}/{B…} 토큰으로 바꾼다 */
 function swap(t, map) {
-  return String(t).replace(/\{([XYSWM])/g, (m, k) => (map[k] ? `{${map[k]}` : m));
+  return String(t ?? '').replace(/\{([XYSWM])(?![a-z])/g, (m, k) => (map[k] ? `{${map[k]}` : m));
 }
+// 이름 말고 글자로 채우는 자리: {zz} {zs} {za} {zb} {el} {ia} {ib}
+const sub = (t, vars) => Object.entries(vars).reduce((acc, [k, v]) => acc.split(`{${k}}`).join(v), String(t ?? ''));
 
 /* ───────────── 일간 관계 ───────────── */
 
@@ -113,19 +115,6 @@ const STRENGTH_PAIR = {
   '중화+신약': { text: '{M은} 중화, {W은} 신약이에요. {M이} 옆에서 받쳐 주면 {W이} 편하게 제 기량을 펴요.' },
 };
 
-function strengthPair(sA, sB) {
-  const a = sA.strength, b = sB.strength;
-  const rank = { 신강: 0, 중화: 1, 신약: 2 };
-  if (a === b) return STRENGTH_PAIR[`${a}+${b}`];
-  const [hi, lo] = rank[a] < rank[b] ? ['A', 'B'] : ['B', 'A'];
-  const [sh, sl] = hi === 'A' ? [a, b] : [b, a];
-  const key = `${sh}+${sl}`;
-  const base = STRENGTH_PAIR[key];
-  const roleHi = sh === '신강' ? 'S' : 'M';
-  const roleLo = sl === '신약' ? 'W' : 'M';
-  return { ...base, text: swap(base.text, { [roleHi]: hi, [roleLo]: lo }) };
-}
-
 /* ───────────── 조립 ───────────── */
 
 const TONE_LINE = {
@@ -134,34 +123,97 @@ const TONE_LINE = {
   care: '사주로 보면 서로를 자주 깨우는, 자극이 큰 사이예요.',
 };
 
-function parts(sA, sB, c) {
+
+// 조립하면서 쓰는 고정 문장 (관계 유형별 변형은 pairText.SAJU_LINES[mode]에 같은 키로)
+// {X}/{Y}: 주는 쪽·받는 쪽(상생), 다듬는 쪽·다듬어지는 쪽(상극). {ia}/{ib}: 두 사람의 일간 그림.
+const LINES = {
+  ONE_LINER: '{ia} 같은 {A과} {ib} 같은 {B의} 만남이에요.',
+  ONE_GEN: '{X이} {Y을} 키워 주는 상생의 흐름이에요.',
+  GOOD_GEN: '{X이} {Y을} 키워 주는 상생이라, 함께 있으면 {Y의} 기운이 살아나요.',
+  ONE_CTRL: '{X이} {Y을} 다듬어 주는, 긴장감 있는 상극의 흐름이에요.',
+  ONE_BIHWA: '같은 오행끼리 나란히 선 비화의 사이예요.',
+  GOOD_BIHWA: '같은 오행이라 말하지 않아도 통하는 게 많아요.',
+  ONE_HAP: '두 일간이 천간합으로 묶인, 사주에서 손꼽히는 인연이에요.',
+  GOOD_HAP: '두 일간이 천간합이라, 처음부터 묘하게 끌리는 인연으로 봐요.',
+  HAP_CTRL_TAIL: '오행으로는 서로 누르는 사이인데, 합이 되면 밀고 당기던 힘이 끌림으로 바뀌어요.',
+  FALLBACK_CTRL: '{X이} {Y의} 모서리를 다듬어 주는 상극이라, 함께 있으면 둘 다 한 뼘씩 단단해져요.',
+  FALLBACK_CHUNG: '일지가 충이라 같이 있으면 지루할 틈이 없어요. 서로의 굳은 습관을 흔들어 깨워 줘요.',
+  FALLBACK_WONJIN: '원진이 있는 사이는 서로에게 그만큼 예민하게 반응해요. 잘 맞춰 두면 누구보다 서로를 잘 아는 사이가 돼요.',
+  FALLBACK_NONE: '부딪히는 글자가 적어서 서로에게 부담이 적은 사이예요.',
+  TIP_TITLE: '이 사이의 한 가지',
+  DAYGIFT: '{X의} 일간이 바로 {Y}에게 모자란 {el} 기운이에요. 곁에 있는 것만으로 빈칸 하나를 채워 주는 사이예요.',
+  EL_SIMILAR: '오행 분포가 꽤 닮았어요. 서로 채워 주기보다 같은 쪽으로 힘을 모으는 사이라, 둘 다 약한 기운은 둘이 함께 챙겨야 해요.',
+  EL_DIFFERENT: '눈에 띄게 빈칸을 채워 주는 기운은 없지만, 분포가 서로 달라서 같은 일을 다른 각도로 보는 사이예요.',
+  NOTE_CALLOUT: '사주 궁합은 재미로 읽는 해석의 언어예요. 케미 유형이나 결 지도 계산에는 들어가지 않아요.',
+  // '사주가 건네는 한마디'에 남은 게 없을 때(위 섹션에서 다 이야기했을 때)
+  TIPS_ALL_SHOWN: '사주가 건넬 말은 위에서 다 했어요. 하나만 고른다면 맨 위 "이 사이의 한 가지"부터 시작해 보세요.',
+};
+
+/** 공통 원본 묶음: 관계 유형 파일(copy/pairModes/saju/<mode>.js)과 같은 키 이름 */
+export const SAJU_BASE = {
+  GEN_TEXT, GEN_CARE, CTRL_TEXT, CTRL_CARE, BIHWA, HAP, DAYZHI, ZODIAC_REL,
+  COMPLEMENT, COMPLEMENT_SHORT, STRENGTH_PAIR, TONE_LINE, ...LINES,
+};
+
+// 문구 찾기 도구가 없을 때(직접 부를 때) 쓰는 기본값: 공통 원본에서 첫 번째 것
+const BASE_R = {
+  raw: (path) => path.reduce((o, k) => (o == null ? undefined : o[k]), SAJU_BASE),
+  str(path) { const v = this.raw(path); return Array.isArray(v) ? v[0] : v; },
+  nth(path, k = 0) { const v = this.raw(path); return Array.isArray(v) ? v[k % v.length] : v; },
+  pickFields(o) { return Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v])); },
+};
+
+/** 팁 목록: [{title, text}] (칸 값이 배열이면 하나 고름). 목록 자체가 변형 여러 벌이면 한 벌 고름 */
+function tipsOf(R, path) {
+  let v = R.raw(path);
+  if (!Array.isArray(v) || !v.length) return null;
+  if (Array.isArray(v[0])) v = R.pick ? R.pick(v, path.join('.')) : v[0];
+  return v.filter((t) => t && typeof t === 'object').map((t, i) => R.pickFields(t, `${path.join('.')}.${i}`));
+}
+
+function strengthPair(sA, sB, R) {
+  const a = sA.strength, b = sB.strength;
+  const rank = { 신강: 0, 중화: 1, 신약: 2 };
+  if (a === b) {
+    const key = `${a}+${b}`;
+    return { text: R.str(['STRENGTH_PAIR', key, 'text']), care: R.str(['STRENGTH_PAIR', key, 'care']) };
+  }
+  const [hi, lo] = rank[a] < rank[b] ? ['A', 'B'] : ['B', 'A'];
+  const [sh, sl] = hi === 'A' ? [a, b] : [b, a];
+  const key = `${sh}+${sl}`;
+  const roleHi = sh === '신강' ? 'S' : 'M';
+  const roleLo = sl === '신약' ? 'W' : 'M';
+  const map = { [roleHi]: hi, [roleLo]: lo };
+  return { text: swap(R.str(['STRENGTH_PAIR', key, 'text']), map), care: swap(R.str(['STRENGTH_PAIR', key, 'care']), map) };
+}
+
+function parts(sA, sB, c, R) {
   const dm = c.dayMaster;
   const out = { relText: '', relCare: '', hapText: '', oneTail: '', good: [], care: [] };
   const dirMap = dm.dir === 'A→B' ? { X: 'A', Y: 'B' } : { X: 'B', Y: 'A' };
   if (dm.type === '상생') {
     const giverEl = dm.dir === 'A→B' ? sA.dayElement : sB.dayElement;
-    out.relText = swap(GEN_TEXT[giverEl], dirMap);
-    out.relCare = swap(GEN_CARE, dirMap);
-    out.oneTail = swap(' {X이} {Y을} 키워 주는 상생의 흐름이에요.', dirMap);
-    out.good.push(swap('{X이} {Y을} 키워 주는 상생이라, 함께 있으면 {Y의} 기운이 살아나요.', dirMap));
+    out.relText = swap(R.str(['GEN_TEXT', giverEl]), dirMap);
+    out.relCare = swap(R.str(['GEN_CARE']), dirMap);
+    out.oneTail = swap(R.str(['ONE_GEN']), dirMap);
+    out.good.push(swap(R.str(['GOOD_GEN']), dirMap));
   } else if (dm.type === '상극') {
     const ctrlEl = dm.dir === 'A→B' ? sA.dayElement : sB.dayElement;
-    out.relText = swap(CTRL_TEXT[ctrlEl], dirMap);
-    out.relCare = swap(CTRL_CARE[ctrlEl], dirMap);
-    out.oneTail = swap(' {X이} {Y을} 다듬어 주는, 긴장감 있는 상극의 흐름이에요.', dirMap);
+    out.relText = swap(R.str(['CTRL_TEXT', ctrlEl]), dirMap);
+    out.relCare = swap(R.str(['CTRL_CARE', ctrlEl]), dirMap);
+    out.oneTail = swap(R.str(['ONE_CTRL']), dirMap);
     out.care.push(out.relCare);
   } else {
-    const b = BIHWA[sA.dayElement];
-    out.relText = b.text;
-    out.relCare = b.care;
-    out.oneTail = ' 같은 오행끼리 나란히 선 비화의 사이예요.';
-    out.good.push('같은 오행이라 말하지 않아도 통하는 게 많아요.');
-    out.care.push(b.care);
+    out.relText = R.str(['BIHWA', sA.dayElement, 'text']);
+    out.relCare = R.str(['BIHWA', sA.dayElement, 'care']);
+    out.oneTail = R.str(['ONE_BIHWA']);
+    out.good.push(R.str(['GOOD_BIHWA']));
+    out.care.push(out.relCare);
   }
   if (dm.hap) {
-    out.hapText = HAP[dm.hapKey] + (dm.type === '상극' ? ' 오행으로는 서로 누르는 사이인데, 합이 되면 밀고 당기던 힘이 끌림으로 바뀌어요.' : '');
-    out.oneTail = ' 두 일간이 천간합으로 묶인, 사주에서 손꼽히는 인연이에요.';
-    out.good.unshift('두 일간이 천간합이라, 처음부터 묘하게 끌리는 인연으로 봐요.');
+    out.hapText = R.str(['HAP', dm.hapKey]) + (dm.type === '상극' ? ` ${R.str(['HAP_CTRL_TAIL'])}` : '');
+    out.oneTail = R.str(['ONE_HAP']);
+    out.good.unshift(R.str(['GOOD_HAP']));
     if (dm.type === '상극') out.care = out.care.filter((x) => x !== out.relCare);
   }
   return out;
@@ -172,40 +224,61 @@ function zhiVars(a, b) {
   const ka = ZHI_KO[a] || '', kb = ZHI_KO[b] || '';
   const zz = `${zhiName(a)}${jo(ka, '과')} ${zhiName(b)}${jo(kb, '으로')}`;
   const zs = `${zhiName(a)}${jo(ka, '이에요')}`;
-  return (t) => String(t).replace('{zz}', zz).replace('{zs}', zs);
+  return (t) => sub(t, { zz, zs });
 }
 
-export function buildPairSnippets(sA, sB, c) {
-  const p = parts(sA, sB, c);
-  const imgA = dayImage(sA), imgB = dayImage(sB);
-  const oneLiner = `${imgA} 같은 {A과} ${imgB} 같은 {B의} 만남이에요.${p.oneTail}`;
+/**
+ * 관계 보고서 통합 탭용: { oneLiner, good:[], care:[], tone }
+ * @param R 문구 찾기 도구(pairCopy.sajuCopy). 없으면 공통 원본.
+ */
+export function buildPairSnippets(sA, sB, c, R = BASE_R) {
+  const p = parts(sA, sB, c, R);
+  const zd = zhiVars(sA.dayZhi, sB.dayZhi);
+  const zy = (t) => sub(t, { za: sA.zodiac, zb: sB.zodiac });
+  const oneLiner = `${sub(R.str(['ONE_LINER']), { ia: dayImage(sA), ib: dayImage(sB) })} ${p.oneTail}`;
   const good = [...p.good];
   const care = [...p.care];
-  const dz = DAYZHI[c.dayZhi.type ?? 'null'];
-  if (dz.good) good.push(dz.good);
-  if (dz.care) care.push(dz.care);
-  const zr = ZODIAC_REL[c.zodiac.type ?? 'null'];
-  if (zr.good) good.push(zr.good);
-  if (zr.care) care.push(zr.care);
-  for (const cm of c.complement.slice(0, 2)) {
-    good.push(swap(COMPLEMENT_SHORT, cm.giver === 'A' ? { X: 'A', Y: 'B' } : { X: 'B', Y: 'A' }).replace('{el}', EL_THING[cm.element]));
-  }
-  if (sA.strength === '신강' && sB.strength === '신강') care.push(STRENGTH_PAIR['신강+신강'].care);
+  const dzKey = c.dayZhi.type ?? 'null';
+  const zrKey = c.zodiac.type ?? 'null';
+  const dzGood = R.str(['DAYZHI', dzKey, 'good']);
+  const dzCare = R.str(['DAYZHI', dzKey, 'care']);
+  if (dzGood) good.push(zd(dzGood));
+  if (dzCare) care.push(zd(dzCare));
+  const zrGood = R.str(['ZODIAC_REL', zrKey, 'good']);
+  const zrCare = R.str(['ZODIAC_REL', zrKey, 'care']);
+  if (zrGood) good.push(zy(zrGood));
+  if (zrCare) care.push(zy(zrCare));
+  // 보완이 둘이면 서로 다른 변형으로 (같은 꼬리 문장이 두 번 나오지 않게)
+  c.complement.slice(0, 2).forEach((cm, i) => {
+    good.push(sub(swap(R.nth(['COMPLEMENT_SHORT'], i), cm.giver === 'A' ? { X: 'A', Y: 'B' } : { X: 'B', Y: 'A' }), { el: EL_THING[cm.element] }));
+  });
+  const sp = strengthPair(sA, sB, R);
+  if (sp.care) care.push(sp.care);
   if (c.dayMaster.type === '상생' && care.length === 0) care.push(p.relCare);
   // 좋은 점이 하나도 없으면, 부딪히는 관계를 '서로를 깨우는 자극' 쪽에서 한 번 더 읽어 준다
   if (good.length === 0) {
     const map = c.dayMaster.dir === 'A→B' ? { X: 'A', Y: 'B' } : { X: 'B', Y: 'A' };
-    if (c.dayMaster.type === '상극') good.push(swap('{X이} {Y의} 모서리를 다듬어 주는 상극이라, 함께 있으면 둘 다 한 뼘씩 단단해져요.', map));
-    else if (c.dayZhi.type === '충') good.push('일지가 충이라 같이 있으면 지루할 틈이 없어요. 서로의 굳은 습관을 흔들어 깨워 줘요.');
-    else if (c.dayZhi.type === '원진' || c.zodiac.type === '원진') good.push('원진이 있는 사이는 서로에게 그만큼 예민하게 반응해요. 잘 맞춰 두면 누구보다 서로를 잘 아는 사이가 돼요.');
-    else good.push('부딪히는 글자가 적어서 서로에게 부담이 적은 사이예요.');
+    if (c.dayMaster.type === '상극') good.push(swap(R.str(['FALLBACK_CTRL']), map));
+    else if (c.dayZhi.type === '충') good.push(R.str(['FALLBACK_CHUNG']));
+    else if (c.dayZhi.type === '원진' || c.zodiac.type === '원진') good.push(R.str(['FALLBACK_WONJIN']));
+    else good.push(R.str(['FALLBACK_NONE']));
   }
-  return { oneLiner, good: good.slice(0, 4), care: care.slice(0, 3), tone: c.tone };
+  // 좋은 점·조심할 점 사이에서 문장 하나라도 겹치는 항목은 뒤엣것을 뺀다
+  const seen = new Set(sentencesOf(oneLiner));
+  const uniq = (list) => list.filter((t) => {
+    const ss = sentencesOf(t);
+    if (ss.some((x) => seen.has(x))) return false;
+    ss.forEach((x) => seen.add(x));
+    return true;
+  });
+  const g = uniq(good);
+  const cr = uniq(care);
+  return { oneLiner, good: (g.length ? g : good.slice(0, 1)).slice(0, 4), care: cr.slice(0, 3), tone: c.tone };
 }
 
-export function buildPairSections(sA, sB, c) {
-  const p = parts(sA, sB, c);
-  const snip = buildPairSnippets(sA, sB, c);
+export function buildPairSections(sA, sB, c, R = BASE_R) {
+  const p = parts(sA, sB, c, R);
+  const snip = buildPairSnippets(sA, sB, c, R);
   const dmA = DAY_MASTERS[sA.dayGan], dmB = DAY_MASTERS[sB.dayGan];
   const sections = [];
 
@@ -216,17 +289,18 @@ export function buildPairSections(sA, sB, c) {
   ];
   if (p.hapText) b1.push({ type: 'callout', tone: 'fun', text: p.hapText });
   b1.push({ type: 'p', text: p.relText });
-  b1.push({ type: 'list', style: 'tip', items: [{ title: '이 사이의 한 가지', text: p.relCare }] });
-  sections.push({ id: 'sp-daymaster', title: '두 일간의 만남', emoji: '🌗', subtitle: TONE_LINE[c.tone], blocks: b1 });
+  b1.push({ type: 'list', style: 'tip', items: [{ title: R.str(['TIP_TITLE']), text: p.relCare }] });
+  sections.push({ id: 'sp-daymaster', title: '두 일간의 만남', emoji: '🌗', subtitle: R.str(['TONE_LINE', c.tone]), blocks: b1 });
 
   // ② 생활 리듬(일지)과 띠
   const zd = zhiVars(sA.dayZhi, sB.dayZhi);
-  const zy = (t) => String(t).replace('{za}', sA.zodiac).replace('{zb}', sB.zodiac);
-  const dz = DAYZHI[c.dayZhi.type ?? 'null'];
-  const zr = ZODIAC_REL[c.zodiac.type ?? 'null'];
-  const b2 = [{ type: 'p', text: zd(dz.text) }];
-  if (dz.tips) b2.push({ type: 'list', style: 'tip', items: dz.tips });
-  b2.push({ type: 'p', text: zy(zr.text) });
+  const zy = (t) => sub(t, { za: sA.zodiac, zb: sB.zodiac });
+  const dzKey = c.dayZhi.type ?? 'null';
+  const zrKey = c.zodiac.type ?? 'null';
+  const b2 = [{ type: 'p', text: zd(R.str(['DAYZHI', dzKey, 'text'])) }];
+  const tips = tipsOf(R, ['DAYZHI', dzKey, 'tips']);
+  if (tips && tips.length) b2.push({ type: 'list', style: 'tip', items: tips.map((t) => ({ title: zd(t.title || ''), text: zd(t.text || '') })) });
+  b2.push({ type: 'p', text: zy(R.str(['ZODIAC_REL', zrKey, 'text'])) });
   sections.push({ id: 'sp-zhi', title: '생활 리듬과 띠', emoji: '🔗', subtitle: '일지(태어난 날의 지지)와 띠(태어난 해의 지지)를 봤어요.', blocks: b2 });
 
   // ③ 서로 채워 주는 기운
@@ -237,7 +311,7 @@ export function buildPairSections(sA, sB, c) {
   }];
   const used = new Set();
   for (const cm of c.complement) {
-    b3.push({ type: 'p', text: swap(COMPLEMENT[cm.element], cm.giver === 'A' ? { X: 'A', Y: 'B' } : { X: 'B', Y: 'A' }) });
+    b3.push({ type: 'p', text: sub(swap(R.str(['COMPLEMENT', cm.element]), cm.giver === 'A' ? { X: 'A', Y: 'B' } : { X: 'B', Y: 'A' }), { el: EL_THING[cm.element] }) });
     used.add(`${cm.giver}${cm.element}`);
   }
   // 일간 오행 자체가 상대에게 모자란 기운일 때
@@ -245,33 +319,53 @@ export function buildPairSections(sA, sB, c) {
   if ((sB.lack || []).includes(sA.dayElement) && !used.has(`A${sA.dayElement}`)) gifts.push(['A', 'B', sA.dayElement]);
   if ((sA.lack || []).includes(sB.dayElement) && !used.has(`B${sB.dayElement}`)) gifts.push(['B', 'A', sB.dayElement]);
   for (const [g, r, e] of gifts) {
-    b3.push({ type: 'p', text: `{${g}의} 일간이 바로 {${r}}에게 모자란 ${EL_THING[e]} 기운이에요. 곁에 있는 것만으로 빈칸 하나를 채워 주는 사이예요.` });
+    b3.push({ type: 'p', text: sub(swap(R.str(['DAYGIFT'], e), { X: g, Y: r }), { el: EL_THING[e] }) });
   }
   if (c.complement.length === 0 && gifts.length === 0) {
     const diff = order.reduce((a, e) => a + Math.abs((sA.elements?.[e] || 0) - (sB.elements?.[e] || 0)), 0);
-    b3.push({
-      type: 'p',
-      text: diff <= 30
-        ? '오행 분포가 꽤 닮았어요. 서로 채워 주기보다 같은 쪽으로 힘을 모으는 사이라, 둘 다 약한 기운은 둘이 함께 챙겨야 해요.'
-        : '눈에 띄게 빈칸을 채워 주는 기운은 없지만, 분포가 서로 달라서 같은 일을 다른 각도로 보는 사이예요.',
-    });
+    b3.push({ type: 'p', text: diff <= 30 ? R.str(['EL_SIMILAR']) : R.str(['EL_DIFFERENT']) });
   }
   sections.push({ id: 'sp-elements', title: '서로 채워 주는 기운', emoji: '🧩', blocks: b3 });
 
   // ④ 힘의 크기
-  const sp = strengthPair(sA, sB);
+  const sp = strengthPair(sA, sB, R);
   sections.push({ id: 'sp-strength', title: '힘의 크기', emoji: '⚖️', subtitle: '신강·중화·신약은 일간이 얼마나 도움을 받고 있는지를 뜻해요.', blocks: [{ type: 'p', text: sp.text }] });
 
-  // ⑤ 정리
-  sections.push({
-    id: 'sp-tips',
-    title: '사주가 건네는 한마디',
-    emoji: '💡',
-    blocks: [
-      { type: 'list', style: 'good', items: snip.good.map((t) => ({ text: t })) },
-      { type: 'list', style: 'warn', items: snip.care.map((t) => ({ text: t })) },
-      { type: 'callout', tone: 'info', text: '사주 궁합은 재미로 읽는 해석의 언어예요. 케미 유형이나 결 지도 계산에는 들어가지 않아요.' },
-    ],
-  });
+  // ⑤ 정리 — 위 네 섹션에서 이미 보여 준 문장은 다시 넣지 않는다(문장 하나라도 겹치면 그 항목은 뺀다)
+  const shown = new Set();
+  for (const sec of sections) for (const t of textsOf(sec.blocks)) for (const x of sentencesOf(t)) shown.add(x);
+  const fresh = (list) => {
+    const out = [];
+    for (const t of list) {
+      const ss = sentencesOf(t);
+      if (ss.some((x) => shown.has(x))) continue;
+      ss.forEach((x) => shown.add(x));
+      out.push(t);
+    }
+    return out;
+  };
+  const restGood = fresh(snip.good);
+  const restCare = fresh(snip.care);
+  const b5 = [];
+  if (restGood.length) b5.push({ type: 'list', style: 'good', items: restGood.map((t) => ({ text: t })) });
+  if (restCare.length) b5.push({ type: 'list', style: 'warn', items: restCare.map((t) => ({ text: t })) });
+  if (!b5.length) b5.push({ type: 'p', text: R.str(['TIPS_ALL_SHOWN']) });
+  b5.push({ type: 'callout', tone: 'info', text: R.str(['NOTE_CALLOUT']) });
+  sections.push({ id: 'sp-tips', title: '사주가 건네는 한마디', emoji: '💡', blocks: b5 });
   return sections;
+}
+
+// 블록 안의 보이는 글(kv 사실 표기는 빼고)
+function textsOf(blocks) {
+  const out = [];
+  for (const b of blocks || []) {
+    if (b.type === 'kv') continue;
+    if (typeof b.text === 'string') out.push(b.text);
+    if (Array.isArray(b.items)) for (const it of b.items) if (it && typeof it.text === 'string') out.push(it.text);
+  }
+  return out;
+}
+/** 문장 단위로 쪼개기 (12자 미만 조각은 겹쳐도 눈에 안 띄니 뺀다) */
+export function sentencesOf(t) {
+  return String(t || '').replace(/\*\*/g, '').split(/(?<=[.?!])\s+/).map((x) => x.trim()).filter((x) => x.length >= 12);
 }

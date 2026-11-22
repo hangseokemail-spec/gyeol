@@ -2,8 +2,12 @@
 // 내보내기: sajuCompat, sajuPairSnippets, sajuPairSections
 // - 입력은 두 사람의 사주 공개값(card.saju). 둘 중 하나라도 null이면 null.
 // - names: { A:'민수', B:'지훈' } (배열 ['민수','지훈']도 받음). 반환 문장은 이름이 채워진 상태.
-import { fill } from './util/text.js';
+// - opt: { mode, seed, offset } — 관계 유형(lover|family|friend|work|mentor)과 쌍 시드. 관계 유형 전용 문구와
+//   변형 고르기에 쓴다(pairCopy.sajuCopy). 없으면 'lover'와 두 사주로 만든 시드(A/B 순서와 무관).
+//   offset 1: 관계 보고서 요약 탭용. 같은 쌍의 렌즈 탭(offset 0)과 다른 변형을 고른다.
+import { fill, hashStr } from './util/text.js';
 import { buildPairSnippets, buildPairSections } from './copy/sajuPairText.js';
+import { sajuCopy } from './pairCopy.js';
 
 const ORDER = ['목', '화', '토', '금', '수'];
 const GEN = { 목: '화', 화: '토', 토: '금', 금: '수', 수: '목' };   // 상생: 앞이 뒤를 낳음
@@ -105,16 +109,25 @@ function fillDeep(x, vars) {
   return x;
 }
 
+function sajuSeed(sA, sB) {
+  const k = (s) => [s.dayGan, s.dayZhi, s.yearZhi, s.strength, (s.lack || []).join(''), (s.excess || []).join('')].join('');
+  return hashStr([k(sA), k(sB)].sort().join('#'));
+}
+function resolverOf(sA, sB, opt) {
+  const o = opt || {};
+  return sajuCopy(o.mode || 'lover', o.seed == null ? sajuSeed(sA, sB) : o.seed, o.offset || 0);
+}
+
 /** 관계 보고서 통합 탭용: { oneLiner, good:[string], care:[string] } (이름 채움) */
-export function sajuPairSnippets(sA, sB, names) {
+export function sajuPairSnippets(sA, sB, names, opt) {
   if (!sA || !sB) return null;
   const c = sajuCompat(sA, sB);
-  return fillDeep(buildPairSnippets(sA, sB, c), normNames(names));
+  return fillDeep(buildPairSnippets(sA, sB, c, resolverOf(sA, sB, opt)), normNames(names));
 }
 
 /** 렌즈별 탭 '사주 궁합' 섹션들 (이름 채움) */
-export function sajuPairSections(sA, sB, names) {
+export function sajuPairSections(sA, sB, names, opt) {
   if (!sA || !sB) return null;
   const c = sajuCompat(sA, sB);
-  return fillDeep(buildPairSections(sA, sB, c), normNames(names));
+  return fillDeep(buildPairSections(sA, sB, c, resolverOf(sA, sB, opt)), normNames(names));
 }
