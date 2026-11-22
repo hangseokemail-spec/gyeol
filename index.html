@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>결 | 나의 결, 우리의 결</title>
+  <meta name="description" content="성격검사, 16유형 성향, 사주를 한 번에 읽어 나만의 결 무늬와 이름을 지어 드려요. 단톡방 사람들끼리 모이면 서로의 결이 어떻게 엮이는지도 보여요.">
+  <meta name="theme-color" content="#F2ECDF" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1B1916" media="(prefers-color-scheme: dark)">
+  <meta name="color-scheme" content="light dark">
+  <!-- 링크 미리보기(카카오톡 등). 배포 후 og:image와 og:url을 실제 주소로 바꾸면 그림이 확실히 떠요(README 참고) -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="결">
+  <meta property="og:title" content="결 | 나의 결, 우리의 결">
+  <meta property="og:description" content="7분 검사로 내 결 무늬와 이름을 받고, 단톡방 사람들과 서로의 결을 맞대 봐요.">
+  <meta property="og:image" content="https://hangseokemail-spec.github.io/gyeol/og.png">
+  <meta property="og:url" content="https://hangseokemail-spec.github.io/gyeol/">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&display=swap">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <a class="skip" href="#app">본문으로 건너뛰기</a>
+  <header class="top">
+    <div class="top-left">
+      <a class="logo" href="#/" aria-label="결 처음 화면">결</a>
+      <span id="mode-badge" hidden>로컬 미리보기 모드</span>
+    </div>
+    <nav id="topnav" class="topnav" aria-label="바로가기"></nav>
+  </header>
+  <main id="app" tabindex="-1">
+    <div id="boot" class="loader" role="status">
+      <span class="loader-line" aria-hidden="true"></span>
+      <span>결을 펼치는 중</span>
+    </div>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="noscript">이 페이지는 자바스크립트가 켜져 있어야 열려요.</p></noscript>
+
+  <script>
+    // 모듈을 못 불러오는 아주 오래된 브라우저나 네트워크 문제일 때 안내
+    setTimeout(function () {
+      if (window.__gyeolReady) return;
+      var b = document.getElementById('boot');
+      if (b) b.innerHTML = '<span>화면을 불러오지 못했어요.</span><span class="fine">새로고침하거나, 카카오톡이라면 오른쪽 위 메뉴에서 다른 브라우저로 열어 주세요.</span>';
+    }, 9000);
+  </script>
+  <script src="vendor/lunar.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
