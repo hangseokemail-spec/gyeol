@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>모둠결 | 학생들의 결을 보고 조를 짜요</title>
+  <meta name="description" content="학생들이 반 링크로 7분 검사를 하면, 선생님이 그 결과로 반마다 조를 짜요. 결의 학교판이에요.">
+  <meta name="theme-color" content="#2D4B3F">
+  <meta name="color-scheme" content="light dark">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="모둠결">
+  <meta property="og:title" content="모둠결 | 우리 반 결 검사">
+  <meta property="og:description" content="번호, 이름, 생년월일을 넣고 7분 검사를 해 주세요. 선생님이 결과를 보고 조를 짜요.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@400;700&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/modum.css">
+</head>
+<body>
+  <a class="skip" href="#app">본문으로 건너뛰기</a>
+  <header class="top">
+    <div class="top-left"><a class="logo" href="#/" aria-label="모둠결 처음 화면">모둠결</a></div>
+    <nav id="topnav" class="topnav" aria-label="바로가기"></nav>
+  </header>
+  <main id="app" tabindex="-1">
+    <div id="boot" class="loader" role="status"><span class="loader-line" aria-hidden="true"></span><span>교실 문을 여는 중</span></div>
+  </main>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <noscript><p class="noscript">이 페이지는 자바스크립트가 켜져 있어야 열려요.</p></noscript>
+  <script>
+    setTimeout(function () {
+      if (window.__modumReady) return;
+      var b = document.getElementById('boot');
+      if (b) b.innerHTML = '<span>화면을 불러오지 못했어요.</span><span class="fine">새로고침하거나, 메신저 안 브라우저라면 오른쪽 위 메뉴에서 다른 브라우저로 열어 주세요.</span>';
+    }, 9000);
+  </script>
+  <script src="vendor/lunar.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
