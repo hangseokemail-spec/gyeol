@@ -90,6 +90,10 @@ h1:focus, main:focus { outline: none; }
 .mini-title { font-family: var(--serif); font-size: 19px; margin: 0 0 6px; }
 .muted { color: var(--ink-2); }
 .small { font-size: 14px; }
+/* 화면 맨 아래 버전 표시 — 버전을 올릴 땐 index.html의 site-foot 한 줄만 고치면 돼요 */
+.site-foot { text-align: center; font-size: 12px; letter-spacing: 0.02em; color: var(--ink-3); padding: 4px 16px calc(18px + env(safe-area-inset-bottom)); }
+.site-foot-name { font-family: var(--serif); font-weight: 700; color: var(--ink-2); }
+@media print { .site-foot { display: none; } }
 .fine { font-size: 13px; color: var(--ink-3); line-height: 1.6; margin: 10px 0 0; }
 .err { color: var(--danger); font-size: 14.5px; margin: 8px 0 0; }
 .err:empty { display: none; }
