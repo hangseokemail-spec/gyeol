@@ -365,6 +365,7 @@ export async function saveTeacherData(fn) {
 }
 
 // ───────────── 명부
+let merging = 0;         // 이어 붙이는 중(명부 새로 읽기에서 자동 잇기를 다시 부르지 않게)
 let rosterCache = null;   // { at, lines } — 메모리에만(공용 PC에 학생 카드가 남지 않게)
 const ROSTER_TTL = 10 * 60 * 1000;
 function lineOf(doc) {
@@ -404,7 +405,7 @@ export async function getRoster({ fresh = false } = {}) {
     if (s) merges.push([h.pid, s.pid]);
   }
   rosterCache = { at: Date.now(), lines };
-  if (merges.length) {
+  if (merges.length && !merging) {
     for (const [a, b] of merges) await mergeStudent(a, b, { quiet: true });
     lines = lines.filter((l) => !merges.some(([a]) => a === l.pid));
     rosterCache = { at: Date.now(), lines };
@@ -639,11 +640,16 @@ async function dropFromGatherings(pids) {
 }
 /** 같은 학생 두 줄을 하나로(이름만→실제 학생, 새로 시작한 학생 → 새 계정) */
 export async function mergeStudent(oldPid, newPid, { quiet = false } = {}) {
+  merging++;
+  try { return await mergeInner(oldPid, newPid, quiet); } finally { merging--; }
+}
+async function mergeInner(oldPid, newPid, quiet) {
   const swap = (p) => (p === oldPid ? newPid : p);
   const gs = (await BE.query('modum_gatherings', [['teacher', '==', tuid()]], 'T')).map(gOf);
   for (const g of gs) {
     const s = JSON.stringify(g);
     if (!s.includes(oldPid)) continue;
+    const liveChanged = (g.plans || []).filter((p) => p.state === 'live' && (p.groups || []).some((gr) => gr.includes(oldPid))).map((p) => p.plid);
     g.pids = uniq((g.pids || []).map(swap)); g.out = uniq((g.out || []).map(swap)).filter((p) => p !== newPid || !g.pids.includes(p));
     g.together = (g.together || []).map((pr) => pr.map(swap));
     for (const p of g.plans || []) {
@@ -652,7 +658,9 @@ export async function mergeStudent(oldPid, newPid, { quiet = false } = {}) {
       p.away = uniq((p.away || []).map(swap));
       if (p.names && p.names[oldPid]) { p.names[newPid] = p.names[newPid] || p.names[oldPid]; delete p.names[oldPid]; }
     }
-    await saveGathering(g);
+    // 공개 중인 조에 있던 학생이면 학생이 보는 조 문서도 새 줄로 다시 쓴다(그래야 '지금 내 조'에 보임)
+    if (liveChanged.length) await savePlans(g, { liveChanged });
+    else await saveGathering(g);
   }
   if (tCache && JSON.stringify(tCache.data.apart || []).includes(oldPid)) await saveTeacherData((d) => { d.apart = (d.apart || []).map((pr) => pr.map(swap)); });
   await BE.commit([{ del: lineId(oldPid) }], 'T');
@@ -718,9 +726,9 @@ export async function migrateV1() {
   if (info.v >= 2) return null;
   const me = tuid(); const T0 = info;
   const [terms, classes] = await Promise.all([
-    BE.query('modum_terms', [['owner', '==', me]], 'T').catch(() => []),
-    BE.query('modum_classes', [['owner', '==', me]], 'T').catch(() => []),
-  ]);
+    BE.query('modum_terms', [['owner', '==', me]], 'T'),
+    BE.query('modum_classes', [['owner', '==', me]], 'T'),
+  ]);   // 조회가 실패하면 그대로 던진다 → v:2로 넘어가지 않고 다음 로그인 때 다시 옮긴다
   const termById = new Map(terms.map((t) => [t.id, { id: t.id, ...parse(t.data.data, {}) }]));
   const moved = [];
   // ① 모임·문(모임 아이디 = 옛 반 아이디, 묶음 아이디 = 옛 학년 아이디)
@@ -744,7 +752,7 @@ export async function migrateV1() {
   }
   // ② 옛 자리 ③ 옛 반·코드·조·학년
   for (const c of classes) {
-    const seats = await BE.list(`modum_classes/${c.id}/seats`, 'T').catch(() => []);
+    const seats = await BE.list(`modum_classes/${c.id}/seats`, 'T');
     await commitAll(seats.map((s) => ({ del: s.path })), 'T');
   }
   const tail = [];
