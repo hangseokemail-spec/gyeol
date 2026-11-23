@@ -14,6 +14,9 @@
 > 주소: https://hangseokemail-spec.github.io/gyeol/
 > 아래 1~2단계는 다른 곳에 새로 설치하거나, 처음부터 다시 만들 때 보는 안내예요.
 
+> **석스 가판대 단추**: `index.html`과 `modum/index.html` 맨 끝의 `home.js` 한 줄은 석스 가판대(https://hangseokemail-spec.github.io/)로 돌아가는 떠 있는 단추예요.
+> 화면을 다시 만들거나 버전을 올려도 **이 한 줄은 지우지 말고 남겨 주세요**. 단추 모양은 가판대 저장소의 `home.js`에서 고쳐요.
+
 ---
 
 ## 1단계. 파이어베이스(데이터베이스) 준비하기 — 약 15분
