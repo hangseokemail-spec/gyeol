@@ -17,7 +17,7 @@ import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
 import { josa } from './util/text.js';
 import { groupSizes, sizeOptions, sizesLabel, sizesWords, checkSizes, sum } from './groupSizes.js';
 import { makePlans, placeInto, evaluate, describePlan, ACTIVITY } from './grouping.js?v=2.0';
-import { TEST_ITEMS, teamScores, teamSection } from './school/teamItems.js';
+import { TEST_ITEMS, teamScores, teamSection } from './school/teamItems.js?v=2.0.1';
 import { pruneSlimReport } from './school/slimReport.js';
 
 const APP = '모둠결';
@@ -1646,7 +1646,7 @@ async function viewTest(ctx) {
       return;
     }
     const commit = async () => {
-      const lines = ['응답을 한 올씩 고르는 중', '타고난 오행을 펼쳐 보는 중', '조별 활동 장면을 읽는 중', '결 무늬를 짜는 중'];
+      const lines = ['응답을 한 올씩 고르는 중', '타고난 오행을 펼쳐 보는 중', '함께할 때의 자리를 찾는 중', '결 무늬를 짜는 중'];
       const msg = h('p', { class: 'reading-text', role: 'status', text: lines[0] });
       put(stage, h('div', { class: 'reading', style: accentStyle(card) }, h('div', { class: 'reading-art', 'aria-hidden': 'true', svg: artFor(card, 800, 800, { animate: !reduceMotion() }) }), h('div', { class: 'reading-box' }, h('h1', { class: 'reading-title', text: '결을 읽는 중' }), msg)));
       let li = 0; const ticker = setInterval(() => { li = Math.min(lines.length - 1, li + 1); msg.textContent = lines[li]; }, 650); onLeave(() => clearInterval(ticker));
