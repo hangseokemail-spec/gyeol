@@ -109,6 +109,15 @@ def build_rules():
     open(p, 'w', encoding='utf-8').write(out)
     return old != out
 
+def check_card_v():
+    # 결의 카드 계산 판(CARD_V)이 모둠결 DIMS_GEN 표에 있는지(없으면 조 짜기 점수가 바뀌었는지 사람이 보고 적어야 함)
+    integ = open(os.path.join(DST_JS, 'integrate.js'), encoding='utf-8').read()
+    m = re.search(r'export const CARD_V = (\d+)', integ)
+    gen = open(os.path.join(DST_JS, 'school', 'cardGen.js'), encoding='utf-8').read()
+    known = set(re.findall(r'(\d+):\s*\d+', gen.split('DIMS_GEN')[1].split('}')[0]))
+    if m and m.group(1) not in known:
+        problems.append(f'카드 판이 {m.group(1)}로 올랐어요. 조 짜기 점수(dims) 계산이 바뀌었는지 보고 modum/js/school/cardGen.js 의 DIMS_GEN에 적어 주세요.')
+
 PATCHES = [('pairCopy.js', p_paircopy), ('reportSelf.js', p_reportself), ('reportGroup.js', p_reportgroup),
            ('nameMatch.js', p_namematch), ('copy/sajuText.js', p_sajutext)]
 
@@ -117,6 +126,7 @@ if __name__ == '__main__':
     for rel, fn in PATCHES:
         edit(rel, fn)
     rules_changed = build_rules()
+    check_card_v()
     try:
         rev = subprocess.run(['git', '-C', ROOT, 'log', '-1', '--format=%h %s', '--', 'js', 'css', 'vendor'], capture_output=True, text=True).stdout.strip()
     except Exception:
