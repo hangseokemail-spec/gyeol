@@ -19,6 +19,8 @@
   --wave: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cpath d='M0 6C20 1 40 1 60 6S100 11 120 6' fill='none' stroke='black' stroke-width='1.6'/%3E%3Cpath d='M0 10C22 6 38 6 60 10S98 14 120 10' fill='none' stroke='black' stroke-width='0.9'/%3E%3C/svg%3E");
   --edge: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='26' viewBox='0 0 360 26'%3E%3Cpath d='M0 14C60 2 120 2 180 12S300 24 360 14V26H0Z' fill='black'/%3E%3C/svg%3E");
   --hanji: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .27 0 0 0 0 .2 0 0 0 .075 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  /* 한지 바탕(힉스필드로 만든 한지 사진을 종이색에 맞춤, 3.5) */
+  --paper-img: url("../img/hanji-light.jpg");
   color-scheme: light;
 }
 
@@ -34,6 +36,7 @@
     --line-strong: rgba(236, 229, 214, 0.3);
     --danger: #F08A70;
     --accent: var(--el-light);
+    --paper-img: url("../img/hanji-dark.jpg");
     color-scheme: dark;
   }
 }
@@ -45,7 +48,6 @@ body {
   margin: 0;
   min-height: 100vh;
   background-color: var(--paper);
-  background-image: var(--hanji);
   color: var(--ink);
   font-family: var(--sans);
   font-size: 16px;
@@ -55,6 +57,8 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
 }
+/* 화면 전체에 깔리는 한지: 스크롤해도 제자리에 있게 따로 고정 */
+body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--paper) var(--paper-img) center / cover no-repeat; }
 img, svg { max-width: 100%; }
 a { color: inherit; text-underline-offset: 3px; }
 p { margin: 0 0 0.6em; }
@@ -141,7 +145,7 @@ h1:focus, main:focus { outline: none; }
 /* ---------------------------------------------------------------- 첫 화면 */
 .home-hero { position: relative; min-height: min(74vh, 640px); display: flex; align-items: flex-end; overflow: hidden; margin-top: -54px; padding-top: 54px; }
 .home-art { position: absolute; inset: 0; }
-.home-hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 62%; background: linear-gradient(to bottom, transparent, var(--paper) 88%); pointer-events: none; }
+.home-hero::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 62%; background: var(--paper) var(--paper-img) center / cover fixed; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 88%); mask-image: linear-gradient(to bottom, transparent, #000 88%); pointer-events: none; }
 .home-hero-text { position: relative; z-index: 1; width: 100%; }
 .home-title { margin: 0; line-height: 0.85; }
 .home-mark { display: inline-block; font-family: var(--serif); font-weight: 700; font-size: clamp(128px, 40vw, 230px); letter-spacing: -0.03em; color: var(--ink); }
@@ -170,7 +174,7 @@ h1:focus, main:focus { outline: none; }
 /* ---------------------------------------------------------------- 결과 히어로 */
 .hero { position: relative; }
 .hero-art { height: clamp(260px, 48vh, 480px); overflow: hidden; }
-.hero-sheet { position: relative; margin-top: -40px; background: var(--paper); background-image: var(--hanji); padding: 18px 0 4px; }
+.hero-sheet { position: relative; margin-top: -40px; background: var(--paper) var(--paper-img) center / cover fixed; padding: 18px 0 4px; }
 .hero-sheet::before {
   content: ''; position: absolute; left: 0; right: 0; top: -25px; height: 26px;
   background: var(--paper);
@@ -341,7 +345,7 @@ h1:focus, main:focus { outline: none; }
 
 /* 아래에서 올라오는 시트 */
 .overlay-sheet { align-items: end; padding: 0; place-items: end center; }
-.sheet { width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; background: var(--paper); background-image: var(--hanji); border-radius: 18px 18px 0 0; padding: 10px 20px calc(22px + env(safe-area-inset-bottom)); animation: sheetup 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); outline: none; }
+.sheet { width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; background: var(--paper) var(--paper-img) center / cover fixed; border-radius: 18px 18px 0 0; padding: 10px 20px calc(22px + env(safe-area-inset-bottom)); animation: sheetup 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); outline: none; }
 @keyframes sheetup { from { transform: translateY(40px); opacity: 0.6; } }
 .sheet-bar { display: flex; justify-content: space-between; align-items: center; margin: 0 -6px 6px 0; }
 .sheet-label { font-size: 13.5px; color: var(--ink-2); font-weight: 650; }
@@ -458,7 +462,7 @@ select.field {
 .q-nav { padding: 6px 0 28px; }
 .q-back { padding-left: 0; }
 
-.interlude { position: fixed; inset: 0; z-index: 30; background: var(--paper); background-image: var(--hanji); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px; text-align: center; animation: fadein 0.3s ease; cursor: pointer; }
+.interlude { position: fixed; inset: 0; z-index: 30; background: var(--paper) var(--paper-img) center / cover fixed; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px; text-align: center; animation: fadein 0.3s ease; cursor: pointer; }
 .interlude-art { width: min(560px, 100%); height: 190px; border-radius: 4px; overflow: hidden; }
 .interlude-text { font-family: var(--serif); font-size: clamp(20px, 5.6vw, 25px); line-height: 1.6; max-width: 22em; margin: 26px 0 12px; }
 .interlude-tap { font-size: 13px; color: var(--ink-3); }

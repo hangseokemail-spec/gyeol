@@ -86,17 +86,17 @@
    - `Public` 선택 (무료 계정은 공개 저장소만 페이지를 열 수 있어요. 코드만 공개되고 사람들의 결과는 파이어베이스에 있어서 보이지 않아요.)
    - `Create repository`
 3. **파일 올리기**: 새 저장소 화면에서 `uploading an existing file` 글자를 눌러요.
-   압축을 푼 폴더를 열고 **그 안에 있는 파일과 폴더 전부**(index.html, css, js, vendor, firebase, og.png, favicon.svg, README.md)를 한꺼번에 끌어다 놓아요.
+   압축을 푼 폴더를 열고 **그 안에 있는 파일과 폴더 전부**(index.html, css, js, vendor, firebase, img, og.jpg, favicon.svg, README.md)를 한꺼번에 끌어다 놓아요.
    - 폴더 자체를 끌면 안 돼요. 저장소 맨 위에 `index.html`이 바로 보여야 해요.
    - 아래 `Commit changes`를 눌러요.
 4. **페이지 켜기**: 저장소의 `Settings` → 왼쪽 `Pages` →
    Source: `Deploy from a branch`, Branch: `main` / `/(root)` → `Save`.
    1~3분 뒤 같은 화면 위쪽에 주소가 떠요. 보통 `https://내아이디.github.io/gyeol/` 이에요.
 5. **(선택) 카톡 미리보기 그림**: 카카오톡에 링크를 붙였을 때 그림이 확실히 뜨게 하려면,
-   저장소에서 `index.html`을 열고 연필 아이콘을 눌러 아래 줄의 `og.png`를 전체 주소로 바꿔요.
+   저장소에서 `index.html`을 열고 연필 아이콘을 눌러 아래 줄의 `og.jpg`를 전체 주소로 바꿔요.
 
    ```html
-   <meta property="og:image" content="https://내아이디.github.io/gyeol/og.png">
+   <meta property="og:image" content="https://내아이디.github.io/gyeol/og.jpg">
    ```
 
 나중에 파일을 고칠 때는 3번처럼 같은 이름의 파일을 다시 올리면 덮어써져요.
@@ -203,3 +203,10 @@ vendor/lunar.js             음력·절기 계산 라이브러리(원 저작자 
 - `js/ai.js` — 설정(키·모델·분량, localStorage `gyeol.ai`), Claude 호출(브라우저 직접 호출 + 흘려 받기), 저장해 둔 풀이(`gyeol.aiCache`, 60개), 설정 시트, 풀이 칸(`panel`), 작은 마크다운 그리기. 앱마다 다른 것은 `createAI({ prefix, openSheet, mainBtn, toast })`로 넘김. 모둠결도 같은 파일(복사본)을 씀.
 - `js/aiPrompts.js` — 개인·관계 풀이 요청(`selfRequest`, `pairRequest`)과 카드 → 자료 줄(`cardFacts`). 문장 원칙(사람마다 다른 비유, 없는 말 짓지 않기, 'MBTI'·'단톡방' 안 씀)을 시스템 지시에 넣음.
 - 새 모델이 나오면 `js/ai.js`의 `MODELS`에 한 줄 더하면 됨(설정의 '직접 입력'으로도 바로 쓸 수 있음).
+
+### 그림 (3.5)
+그림은 힉스필드(Higgsfield)로 만들고, 글자는 그림에 넣지 않고 앱 글꼴(고운바탕·프리텐다드)로 따로 얹어요. 사람마다 다른 결 무늬는 응답에서 그리는 그림이라 그대로 둬요.
+- `img/hanji-light.jpg`, `img/hanji-dark.jpg` — 화면 전체에 깔리는 한지. 한지 사진의 평균색을 `--paper`(밝은 #F2ECDF, 어두운 #1B1916)에 맞춤. CSS 변수 `--paper-img`로 쓰고 `body::before`에 고정해 깔아요(결과 화면 아래 판, 아래 시트, 사이 화면도 같은 한지).
+- `og.jpg` — 링크 미리보기(1200×630). 나뭇결이 물결로 번지는 먹·수채 그림 + '결 / 나의 결, 우리의 결'. 예전 `og.png`는 지움(카톡 미리보기가 새 그림으로 바뀌게 이름도 바꿈).
+- 모둠결: `modum/img/board.jpg`(칠판 면, 칠판색 #2D4B3F에 맞춤), `modum/og.jpg`(조별 책상을 분필로 그린 칠판 + 분필 글씨).
+
