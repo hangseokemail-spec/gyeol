@@ -19,8 +19,12 @@ import { groupSizes, sizeOptions, sizesLabel, sizesWords, checkSizes, sum } from
 import { makePlans, placeInto, evaluate, describePlan, ACTIVITY } from './grouping.js?v=2.0';
 import { TEST_ITEMS, teamScores, teamSection } from './school/teamItems.js?v=2.0.1';
 import { pruneSlimReport } from './school/slimReport.js';
+import { createAI } from './ai.js';
+import { teamRequest, studentRequest } from './school/aiSchool.js';
 
 const APP = '모둠결';
+// AI 풀이(선택): 선생님 기기 브라우저에만 키를 둔다. 켜는 곳은 선생님 첫 화면
+const AI = createAI({ prefix: 'modum', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-board', toast: (t) => toast(t) });
 const $app = document.getElementById('app');
 const $nav = document.getElementById('topnav');
 const nim = (n) => `${String(n || '').trim()} 님`;
@@ -436,12 +440,22 @@ function selfView(card, { back, backLabel, who = 'self', note, foot = null }) {
   const opts = { style: accentStyle(card) };
   const SIX = ['work', 'learn', 'people', 'mood', 'body', 'future'];
   let team = null; try { team = teamSection(card, card.nickname); } catch (e) { console.warn(e); }
+  // 선생님 화면: 이 학생 점수 조합으로 더 풀어 보기(AI, 선택). 학생 화면에서는 이 기기에 키가 있을 때만
+  const aiBox = AI.panel({
+    title: `${josa(nim(card.nickname), '의')} 점수 조합으로 더 풀어 보기`,
+    intro: '여섯 갈래 풀이는 정해진 문장에서 골라 써요. AI 풀이를 켜면 이 학생 점수 조합에 꼭 맞춰 수업·조별 활동·친구 관계·진로를 더 세세하게 풀어 줘요(선택, Anthropic API 키 필요).',
+    sendNote: '보내는 것: 점수와 위 풀이의 요약. 이름은 기호(〔A〕)로 바꿔 보내고, 생년월일·응답 원본은 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
+    build: () => studentRequest(card, rep, { length: AI.get().length }),
+    offHidden: who !== 'teacher',
+    onLeave,
+  });
   const drawAll = () => {
     const six = SIX.map(pick).filter(Boolean);
     const synth = pick('synthesis');
     put(content,
       team ? h('div', { class: 'panel team-panel' }, renderSections([team], opts)) : null,
-      h('h2', { class: 'block-title', text: `${KO_NUM[six.length] || six.length} 갈래로 본 나` }), h('p', { class: 'block-sub', text: '카드를 누르면 자세한 이야기가 열려요.' }), cardsOf(six, opts), synth ? renderSections([synth]) : null);
+      h('h2', { class: 'block-title', text: `${KO_NUM[six.length] || six.length} 갈래로 본 나` }), h('p', { class: 'block-sub', text: '카드를 누르면 자세한 이야기가 열려요.' }), cardsOf(six, opts), synth ? renderSections([synth]) : null,
+      aiBox);
   };
   const drawLens = () => {
     const lenses = (rep.lenses || []).filter(Boolean);
@@ -468,7 +482,7 @@ function selfView(card, { back, backLabel, who = 'self', note, foot = null }) {
   draw('all');
 }
 
-function groupView(members, { back, backLabel, title, sub, onPerson, emptyLabel = '아직 결 없음', hiddenNote = '' }) {
+function groupView(members, { back, backLabel, title, sub, onPerson, emptyLabel = '아직 결 없음', hiddenNote = '', foot = null }) {
   const withCard = members.filter((m) => m.card);
   let rep = null;
   try { rep = withCard.length >= 2 ? groupReport(withCard.map((m) => ({ id: m.pid, nickname: m.name, card: m.card }))) : null; } catch (e) { console.error(e); }
@@ -487,6 +501,7 @@ function groupView(members, { back, backLabel, title, sub, onPerson, emptyLabel 
       rep.headline ? h('p', { class: 'group-lead' }, rich(rep.headline)) : null,
       rep.tags && rep.tags.length ? renderBlock({ type: 'tags', items: rep.tags }) : null) : h('p', { class: 'callout-lite', text: '결이 보이는 친구가 두 명 넘게 모이면 조 총평이 열려요.' }),
     rep ? cardsOf(rep.sections || [], opts) : null,
+    foot,
     h('p', { class: 'fine after', text: '조 총평은 누가 낫고 못하다를 가리는 게 아니라, 결이 모였을 때의 모양을 읽는 거예요. 사주 이야기는 재미로 읽어 주세요.' }));
 }
 
@@ -638,7 +653,8 @@ async function viewTeacherHome(ctx) {
     localNote(),
     gs.length ? semKeys.map(semBlock) : h('div', { class: 'empty-card' },
       h('p', { text: '아직 모임이 없어요. 모임을 만들면 학생들이 들어올 링크가 생기고, 한 번 검사한 학생은 학생 명부에 남아 다음 모임에도 그대로 쓸 수 있어요.' }),
-      h('div', { class: 'btn-col' }, linkBtn('모임 하나 만들기', '#/t/new', 'btn-board'), linkBtn('여러 반 한꺼번에', '#/t/new?many=1', 'btn-line'))));
+      h('div', { class: 'btn-col' }, linkBtn('모임 하나 만들기', '#/t/new', 'btn-board'), linkBtn('여러 반 한꺼번에', '#/t/new?many=1', 'btn-line'))),
+    AI.statusBox({ title: 'AI 풀이 (선택)', cls: 'key-card ai-status', desc: '조를 짠 뒤 "이 조는 이렇게 역할을 나누면 좋아요" 같은 설명과, 학생마다 점수 조합에 맞춘 풀이를 Claude가 더 써 줘요. 선생님의 Anthropic API 키가 있어야 하고, 학생 이름은 보내지 않아요.' }));
 }
 
 // ====================================================================== 선생님: 새 모임
@@ -1081,6 +1097,26 @@ async function viewPlan(ctx, gid, plid) {
   const body = h('div', { class: 'plan-body' });
   let options = null, oi = 0, sel = null, hideWhy = false;
   planDirty = false;
+  // AI 역할 풀이 칸: 조 구성이 같으면 같은 칸을 다시 쓴다(다시 그려도 쓰는 중인 글이 끊기지 않게)
+  const aiBoxes = new Map();
+  const aiKey = (x) => `${plan.activity}|${x.slice().sort().join(',')}`;
+  const aiFor = (x, gi, d) => {
+    const k = aiKey(x);
+    if (aiBoxes.has(k)) { aiBoxes.get(k).__hold.d = d; return aiBoxes.get(k); }
+    const bp0 = new Map(g.members.map((m) => [m.pid, m]));
+    const members = x.map((pid) => bp0.get(pid)).filter(Boolean).map((m) => ({ pid: m.pid, name: m.name, card: m.left ? null : m.card }));
+    const hold = { d };
+    const box = AI.panel({
+      title: '역할 나누기 풀이', compact: true, offHidden: true, runLabel: 'AI로 역할 풀이',
+      intro: '이 조원들 점수 조합에 맞춰 역할을 어떻게 나누면 서로 살리는지 풀어 줘요.',
+      sendNote: '학생 이름은 기호로 바꿔 보내요.',
+      build: () => teamRequest({ members, desc: hold.d, activity: plan.activity, length: AI.get().length }),
+      onLeave,
+    });
+    box.__hold = hold;
+    aiBoxes.set(k, box);
+    return box;
+  };
   const P = () => peopleOf(g, plan);
   const byPid = () => new Map(g.members.map((m) => [m.pid, m]));
   const compute = (seed) => {
@@ -1183,7 +1219,15 @@ async function viewPlan(ctx, gid, plid) {
       h('div', { class: 'btn-row-tight' },
         btn(groups.length ? '다시 섞기' : '조 짜기', () => { compute(Math.floor(Math.random() * 1e6) + 1); draw(); }, groups.length ? 'btn-line' : 'btn-board'),
         groups.length ? h('span', { class: 'small muted', text: '다시 섞어도 고정한 학생과 선생님 조건은 지켜요.' }) : null,
-        groups.length ? btn(hideWhy ? '설명 보이기' : '설명 가리기', () => { hideWhy = !hideWhy; draw(); }, 'btn-text small') : null),
+        groups.length ? btn(hideWhy ? '설명 보이기' : '설명 가리기', () => { hideWhy = !hideWhy; draw(); }, 'btn-text small') : null,
+        groups.length && !hideWhy ? (AI.ready()
+          ? btn('모든 조 AI 역할 풀이', async (e) => {
+            const b = e.currentTarget; b.disabled = true;
+            const boxes = groups.filter((x) => x.length >= 2).map((x) => aiBoxes.get(aiKey(x))).filter(Boolean);
+            for (let i = 0; i < boxes.length; i += 2) await Promise.all(boxes.slice(i, i + 2).map((bx) => bx.run(false)));
+            b.disabled = false;
+          }, 'btn-line btn-sm')
+          : btn('AI 역할 풀이 켜기', () => AI.openSettings({ onSaved: () => draw() }), 'btn-text small')) : null),
       options && options.length > 1 ? tabs(options.map((o, i) => ({ id: String(i), label: `${'가나다'[i]}안 ${o.grade.label}` })), String(oi), (v) => { oi = +v; plan.groups = options[oi].groups.map((x) => x.slice()); sel = null; planDirty = true; draw(); }, 'tabs plan-tabs') : null,
       ev ? h('div', { class: `grade grade-${ev.grade.id}` }, h('strong', { text: `균형: ${ev.grade.label}` }), h('span', { text: ev.grade.note }), ev.repeats ? h('span', { class: 'small', text: ` 지난 조와 겹친 짝 ${ev.repeats}쌍.` }) : null) : null,
       selBar,
@@ -1195,6 +1239,7 @@ async function viewPlan(ctx, gid, plid) {
           !hideWhy && d.why ? h('p', { class: 'gcard-why', text: d.why }) : null,
           !hideWhy && (d.covers || []).length ? h('ul', { class: 'gcard-cover' }, d.covers.map((t) => h('li', { text: t }))) : null,
           !hideWhy && d.cautions.length ? h('ul', { class: 'gcard-care' }, d.cautions.map((t) => h('li', { text: t }))) : null,
+          !hideWhy && x.length >= 2 ? aiFor(x, gi, d) : null,
           plan.state !== 'draft' ? h('a', { class: 'small', href: `#/t/group/${g.id}/${plan.plid}/${gi}`, text: '조 총평 보기' }) : null);
       })),
       tray.length ? h('div', { class: 'tray' },
@@ -1256,7 +1301,18 @@ async function viewTeacherGroup(ctx, gid, plid, n) {
   if (!x) { emptyState('조를 찾을 수 없어요', '', [linkBtn('모임으로', `#/t/g/${gid}`)]); return; }
   const bp = new Map(g.members.map((m) => [m.pid, m]));
   document.title = `${plan.title} ${+n + 1}조 | ${APP}`;
-  groupView(x.map((pid) => bp.get(pid)).filter(Boolean).map((m) => ({ ...m, card: m.left ? null : m.card })), { back: `#/t/plan/${gid}/${plid}`, backLabel: plan.title, title: `${g.title} · ${plan.title} ${+n + 1}조 조 총평` });
+  const mem = x.map((pid) => bp.get(pid)).filter(Boolean).map((m) => ({ ...m, card: m.left ? null : m.card }));
+  let d = {};
+  try { await tdata(); const people = peopleOf(g, plan); d = describePlan(people, plan.groups, plan.activity, prefsFor(g, plan, people))[+n] || {}; } catch (e) { console.warn(e); }
+  if (!ctx.alive()) return;
+  const foot = mem.length >= 2 ? AI.panel({
+    title: `${+n + 1}조 역할 나누기 풀이`,
+    intro: `이 조원들 점수 조합에 맞춰, ${(ACTIVITY[plan.activity] || ACTIVITY.general).label} 활동에서 역할을 어떻게 나누면 서로 살리는지 Claude가 풀어 줘요(선택, Anthropic API 키 필요).`,
+    sendNote: '보내는 것: 조원들의 점수와 앱의 설명. 학생 이름은 기호(〔A〕)로 바꿔 보내고 사주는 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
+    build: () => teamRequest({ members: mem.map((m) => ({ pid: m.pid, name: m.name, card: m.card })), desc: d, activity: plan.activity, length: AI.get().length }),
+    onLeave,
+  }) : null;
+  groupView(mem, { back: `#/t/plan/${gid}/${plid}`, backLabel: plan.title, title: `${g.title} · ${plan.title} ${+n + 1}조 조 총평`, foot });
 }
 async function viewTeacherStudent(ctx, pid) {
   const l = (await store.getRoster()).find((x) => x.pid === pid);

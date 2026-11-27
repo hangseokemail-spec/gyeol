@@ -16,8 +16,12 @@ import { h, rich, renderSections, renderBlock, renderCards, compactSection, auto
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
 import { saveCardImage, savePairImage } from './shareImage.js';
 import { josa, hashStr } from './util/text.js';
+import { createAI } from './ai.js';
+import { selfRequest, pairRequest } from './aiPrompts.js';
 
 const $app = document.getElementById('app');
+// AI 풀이(선택): 키는 이 기기 브라우저에만. 켜는 곳은 '내 정보'
+const AI = createAI({ prefix: 'gyeol', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-ink', toast: (t) => toast(t) });
 const $nav = document.getElementById('topnav');
 const PROG_KEY = 'gyeol.progress';
 const MODE_KEY = 'gyeol.pairMode';
@@ -1104,6 +1108,21 @@ async function viewProfile(ctx, id) {
   const detailOpts = { style: accentStyle(card) };
 
   const SIX = ['work', 'learn', 'people', 'mood', 'body', 'future'];
+  // AI 풀이 칸: 켜져 있으면 누구 결이든, 꺼져 있으면 내 결에서만 켜는 안내를 보여 준다
+  let aiBox = null;
+  const aiPanel = () => {
+    if (!aiBox) aiBox = AI.panel({
+      title: `${josa(nim(card.nickname || prof.nickname), '의')} 점수 조합으로 더 풀어 보기`,
+      intro: mine
+        ? '여섯 갈래 풀이는 정해진 문장에서 골라 써요. AI 풀이를 켜면 내 점수 조합에 꼭 맞춰 강점·약점·주의할 점, 대인관계, 앞날 계획을 더 세세하게 풀어 줘요(선택, 내 Anthropic API 키 필요).'
+        : '정해진 문장 위에, 이 사람 점수 조합에 꼭 맞춘 풀이를 Claude가 더 써 줘요.',
+      sendNote: '보내는 것: 이름, 점수, 16유형 성향 코드, 사주 요약, 위 풀이의 요약. 생년월일·응답 원본은 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
+      build: () => selfRequest(card, rep, { length: AI.get().length }),
+      offHidden: !mine,
+      onLeave,
+    });
+    return aiBox;
+  };
   const drawAll = () => {
     const six = SIX.map(pick).filter(Boolean);
     const synth = pick('synthesis') || pick('mirrors');
@@ -1113,7 +1132,8 @@ async function viewProfile(ctx, id) {
       six.length ? h('p', { class: 'block-sub', text: '카드를 누르면 자세한 이야기가 열려요.' }) : null,
       six.length ? cardsOf(six, detailOpts) : null,
       synth ? renderSections([synth]) : null,
-      rest.length ? cardsOf(rest, detailOpts) : null);
+      rest.length ? cardsOf(rest, detailOpts) : null,
+      aiPanel());
   };
   const drawYear = () => {
     let Y = null;
@@ -1208,6 +1228,7 @@ async function viewPair(ctx, aId, bId) {
 
   const heroText = h('div', { class: 'pair-text' });
   const content = h('div', { class: 'report-wrap' });
+  const aiSlot = h('div', { class: 'ai-slot' });
   let rep = null;
 
   const build = () => {
@@ -1218,6 +1239,16 @@ async function viewPair(ctx, aId, bId) {
       return;
     }
     document.title = `${josa(nim(A.nickname), '과')} ${nim(B.nickname)} - ${rep.comboName || '둘의 결'} | 결`;
+    const modeObj = modes.find((x) => x.id === mode) || {};
+    const repNow = rep;
+    put(aiSlot, AI.panel({
+      title: `${modeObj.label || '이 관계'} 사이로 더 풀어 보기`,
+      intro: `두 사람 점수 조합과 고른 관계(${modeObj.label || ''})에 꼭 맞춰, 잘 맞물리는 순간과 어긋나기 쉬운 지점을 Claude가 더 세세하게 풀어 줘요(선택, Anthropic API 키 필요).`,
+      sendNote: '보내는 것: 두 사람의 이름·점수·16유형 성향 코드·사주 요약과 위 풀이의 요약. 생년월일·응답 원본은 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
+      build: () => pairRequest(A.card, B.card, repNow, modeObj, { length: AI.get().length }),
+      offHidden: !m,
+      onLeave,
+    }));
     put(heroText, 
       h('h1', { class: 'hero-name', text: rep.comboName || '둘의 결' }),
       rep.chem ? h('p', { class: 'chem' },
@@ -1302,6 +1333,7 @@ async function viewPair(ctx, aId, bId) {
         drawTab();
       }, 'tabs tabs-main'),
       content,
+      aiSlot,
       h('div', { class: 'actions after' },
         btn('공유하기', openShare, 'btn-line'),
         linkBtn(`${josa(nim(B.nickname), '의')} 결 보기`, `#/p/${bId}`, 'btn-line'),
@@ -1478,7 +1510,8 @@ async function viewMe(ctx) {
       h('h1', { class: 'page-title', text: '내 정보' }),
       h('p', { class: 'muted', text: '이 기기에는 지금 들고 있는 결이 없어요.' }),
       h('div', { class: 'btn-col' }, linkBtn('이미 해 봤어요 · 불러오기', '#/login'), linkBtn('내 결 알아보기', '#/start', 'btn-line')),
-      switchBox);
+      switchBox,
+      AI.statusBox());
     return;
   }
 
@@ -1580,6 +1613,7 @@ async function viewMe(ctx) {
     h('p', { class: 'muted', text: `지금 이 기기는 ${josa(nim(m.name || ''), '의')} 결을 들고 있어요.` }),
     meBox,
     roomsBox,
+    AI.statusBox(),
     h('section', { class: 'key-card' },
       h('h2', { class: 'mini-title', text: '다른 기기에서 불러오기' }),
       h('p', { class: 'small', text: '다른 기기나 카톡 안 브라우저에서 이름·생년월일·비밀번호를 넣으면 내 결이 그대로 열려요. 복잡한 링크를 챙길 필요가 없어요.' })),
