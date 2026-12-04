@@ -18,7 +18,8 @@ import { dailyReading } from './daily.js';
 import { buildCtx, seoulYmd, addDays } from './fortune.js';
 import { readDay, readWeek, readMonth, peekDay } from './futureDay.js';
 import { year2027 } from './year2027.js';
-import { ASK as T_ASK, ASK_INTRO as T_ASK_INTRO, HOUR_NOTE as T_HOUR_NOTE } from './copy/futureText.js';
+import { ASK as T_ASK, ASK_INTRO as T_ASK_INTRO, HOUR_NOTE as T_HOUR_NOTE, ASK_RHYTHM as T_ASK_R, ASK_VS as T_ASK_VS, ASK_INTRO2 as T_ASK_INTRO2, VALUES as T_VALUES, STRENGTHS as T_STRS } from './copy/futureText.js';
+import { rhythmOf } from './futureDay.js';
 import { GAN as S_GAN, ZHI as S_ZHI } from './saju.js';
 import { groupReport } from './reportGroup.js';
 import { h, rich, renderSections, renderBlock, renderCards, compactSection, autoSummary } from './render.js';
@@ -470,9 +471,10 @@ function dayDetail(D) {
       h('span', { class: 'today-badge', text: D.toneLabel })),
     h('h2', { class: 'today-theme', text: D.theme }),
     ...D.summary.map((t) => h('p', { class: 'today-line' }, rich(t))),
-    D.life || D.focus.length ? h('div', { class: 'fday-me' },
+    D.life || D.focus.length || (D.me || []).length ? h('div', { class: 'fday-me' },
       D.life ? h('p', null, h('strong', { text: '내 생활에서는 ' }), rich(D.life)) : null,
-      ...D.focus.map((t) => h('p', null, rich(t)))) : null,
+      ...D.focus.map((t) => h('p', null, rich(t))),
+      ...(D.me || []).map((t) => h('p', null, rich(t)))) : null,
     h('h3', { class: 'b-h3', text: '좋은 점' }), ul(D.good, 'good'),
     h('h3', { class: 'b-h3', text: '조심할 점' }), ul(D.care, 'warn'),
     h('h3', { class: 'b-h3', text: '이런 일이 생길 수 있어요' }),
@@ -486,7 +488,7 @@ function dayDetail(D) {
       h('span', { class: 'fh-time', text: `${x.from}~${x.to}` }),
       h('span', { class: 'fh-name', text: x.ko }),
       h('span', { class: 'fh-label', text: x.label }),
-      h('span', { class: 'fh-mark', text: x.best ? '좋음' : x.worst ? '조심' : x.clash ? '부딪힘' : x.now ? '지금' : '' })))),
+      h('span', { class: 'fh-mark', text: x.best ? (x.mine ? '좋음·내 시간' : '좋음') : x.worst ? '조심' : x.mine ? '내 시간' : x.tired ? '덜 깬 때' : x.clash ? '부딪힘' : x.now ? '지금' : '' })))),
     h('p', { class: 'fine', text: T_HOUR_NOTE }),
     h('div', { class: 'today-rows' },
       row('작은 실천', D.act),
@@ -522,26 +524,35 @@ async function viewFuture(ctx, tab) {
 
   // ── 맞춤 질문
   const askBox = h('div', { class: 'fask-wrap' });
+  const ALL_Q = [...T_ASK, ...T_ASK_R, ...T_ASK_VS];
+  const needOf = (ans) => ALL_Q.filter((q) => q.type !== 'text' && !(q.type === 'multi' ? (ans && ans[q.id] && ans[q.id].length) : (ans && ans[q.id])));
+  const optName = (list, id) => (list.find(([k]) => k === id) || [])[1] || '';
   const drawAskEntry = () => {
-    if (fx.ans) {
-      put(askBox, h('p', { class: 'fask-done small muted' }, '맞춤 질문에 답해 둔 내용으로 읽고 있어요. ', h('button', { type: 'button', class: 'btn-text small', text: '내 답 보기·고치기', onclick: openAsk })));
+    const need = needOf(fx.ans);
+    if (!need.length) {
+      const rh = rhythmOf(fx.ans);
+      const bits = [rh ? rh.label : null, (fx.ans.values || []).map((v) => optName(T_VALUES, v)).join('·') ? `중요한 것 ${(fx.ans.values || []).map((v) => optName(T_VALUES, v)).join('·')}` : null, (fx.ans.strengths || []).length ? `강점 ${(fx.ans.strengths || []).map((v) => optName(T_STRS, v)).join('·')}` : null].filter(Boolean);
+      put(askBox, h('p', { class: 'fask-done small muted' }, `기록된 나: ${bits.join(' · ')}. 이 답으로 읽고 있어요. `, h('button', { type: 'button', class: 'btn-text small', text: '내 답 보기·고치기', onclick: openAsk })));
       return;
     }
+    const partial = fx.ans && need.length < ALL_Q.length - 1;
     let later = false;
     try { later = sessionStorage.getItem(ASK_LATER) === '1'; } catch { /* 무시 */ }
-    if (later) { put(askBox, h('p', { class: 'small muted' }, h('button', { type: 'button', class: 'btn-text small', text: '다섯 가지 맞춤 질문에 답하기', onclick: openAsk }))); return; }
+    if (later) { put(askBox, h('p', { class: 'small muted' }, h('button', { type: 'button', class: 'btn-text small', text: partial ? `새로 생긴 질문 ${need.length}개에 답하기` : '맞춤 질문에 답하기', onclick: openAsk }))); return; }
     put(askBox, h('section', { class: 'fask' },
-      h('h2', { class: 'fask-title', text: '더 내 얘기처럼 읽으려면' }),
-      h('p', { text: T_ASK_INTRO }),
+      h('h2', { class: 'fask-title', text: partial ? '새로 생긴 질문이 있어요' : '처음 한 번만 물어볼게요' }),
+      h('p', { text: partial ? `${T_ASK_INTRO2} 남은 질문은 ${need.length}개예요.` : `${T_ASK_INTRO} ${T_ASK_INTRO2}` }),
       h('div', { class: 'btn-row' },
-        btn('1분이면 돼요 · 답하기', openAsk, 'btn-ink btn-sm'),
+        btn(partial ? '이어서 답하기' : '2분이면 돼요 · 답하기', openAsk, 'btn-ink btn-sm'),
         btn('나중에', () => { try { sessionStorage.setItem(ASK_LATER, '1'); } catch { /* 무시 */ } drawAskEntry(); }, 'btn-line btn-sm'))));
   };
   function openAsk() {
     const ans = { ...(fx.ans || {}) };
     const err = h('p', { class: 'err', role: 'alert' });
-    const qs = T_ASK.map((q, qi) => {
-      const box = h('fieldset', { class: 'fq' }, h('legend', { class: 'fq-q', text: `${qi + 1}. ${q.q}` }));
+    let n = 0;
+    const qBox = (q) => {
+      n += 1;
+      const box = h('fieldset', { class: 'fq' }, h('legend', { class: 'fq-q', text: `${n}. ${q.q}` }));
       if (q.type === 'text') {
         const inp = h('input', { class: 'field', maxlength: String(q.max), placeholder: q.ph, value: ans[q.id] || '' });
         inp.addEventListener('input', () => { ans[q.id] = inp.value.trim(); });
@@ -564,18 +575,23 @@ async function viewFuture(ctx, tab) {
       draw();
       box.append(opts);
       return box;
-    });
+    };
+    const part = (title, list) => [h('h3', { class: 'b-h3', text: title }), ...list.map(qBox)];
     const save = btn('저장하고 다시 읽기', async () => {
-      if (!ans.life || !(ans.focus || []).length || !ans.love || !ans.stress) { err.textContent = '1~4번은 하나씩 골라 주세요. 5번은 비워 둬도 돼요.'; return; }
+      const need = needOf(ans);
+      if (need.length) { err.textContent = `아직 고르지 않은 질문이 ${need.length}개 있어요. 목표(주관식)만 비워 둬도 돼요.`; return; }
       save.disabled = true; err.textContent = '';
+      const keep = {};
+      for (const q of ALL_Q) if (ans[q.id] != null) keep[q.id] = q.type === 'text' ? String(ans[q.id] || '').slice(0, 60) : ans[q.id];
       try {
-        await store.patchRaw({ future: { v: 1, answers: { life: ans.life, focus: ans.focus, love: ans.love, stress: ans.stress, goal: String(ans.goal || '').slice(0, 60) }, savedAt: new Date().toISOString() } });
+        await store.patchRaw({ future: { v: 2, answers: keep, savedAt: new Date().toISOString() } });
         document.getElementById('sheet')?.remove();
         toast('답을 저장했어요. 다음부터는 묻지 않아요');
         route();
       } catch (e) { err.textContent = e.message || '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'; save.disabled = false; }
     });
-    openSheet('맞춤 질문', h('div', { class: 'fask-sheet' }, h('h2', { class: 'block-title', text: '맞춤 질문 다섯 가지' }), h('p', { class: 'small muted', text: T_ASK_INTRO }), ...qs, err, h('div', { class: 'btn-col' }, save)));
+    openSheet('맞춤 질문', h('div', { class: 'fask-sheet' }, h('h2', { class: 'block-title', text: '나를 기록해 두기' }), h('p', { class: 'small muted', text: `${T_ASK_INTRO} ${T_ASK_INTRO2}` }),
+      ...part('나의 요즘', T_ASK), ...part('나의 하루 리듬', T_ASK_R), ...part('나의 가치관과 강점', T_ASK_VS), err, h('div', { class: 'btn-col' }, save)));
   }
 
   // ── 오늘

@@ -6,6 +6,19 @@ import * as T from './copy/futureText.js';
 import { MONTH_PARA } from './copy/yearText.js';
 
 export const DOW = '일월화수목금토';
+
+/** 하루 리듬(아침형·저녁형) — 맞춤 질문 r1~r5 */
+export function rhythmOf(ans) {
+  if (!ans) return null;
+  const v = ['r1', 'r2', 'r3', 'r4', 'r5'].map((k) => Number(ans[k]));
+  if (v.some((x) => !x)) return null;
+  const score = v.reduce((a, b) => a + b, 0); // 5~24
+  const type = score >= 19 ? 'morning' : score <= 11 ? 'evening' : 'mid';
+  const peak = T.PEAK_SLOTS[v[3]] || [];
+  const low = type === 'evening' ? [3, 4] : type === 'morning' ? [10, 11] : [];
+  return { score, type, label: T.CHRONO[type].label, peak, low: low.filter((i) => !peak.includes(i)) };
+}
+const nameOfOpt = (list, id) => (list.find(([k]) => k === id) || [])[1] || id;
 const fmtD = (x) => `${x.m}월 ${x.d}일(${DOW[x.dow]})`;
 
 function areaOf(ctx, pos) {
@@ -83,22 +96,33 @@ export function readDay(ctx, ymd, opt = {}) {
   // 시간표
   const yEl = ctx.yong.element;
   const slots = hourSlots(gz[0]); // 시진 천간은 그날 일진의 천간으로 잡는다
+  const rh = rhythmOf(ctx.ans);
   const nowSlot = opt.isToday ? slotIndexNow(opt.nowMs) : -1;
   const hours = slots.map((s) => {
     const hr = rateGZ(ctx, s.gan + s.zhi);
     const clash = zhiLinks(s.zhi, ctx.natal.day.zhi).some((l) => l.type === '충') || zhiLinks(s.zhi, gz[1]).some((l) => l.type === '충');
-    return { ...s, tone: hr.tone, score: hr.score - (clash ? 0.3 : 0), group: hr.group, label: T.HOUR[hr.group][hr.tone], clash, now: s.i === nowSlot };
+    const mine = !!(rh && rh.peak.includes(s.i)), tired = !!(rh && rh.low.includes(s.i));
+    return { ...s, tone: hr.tone, score: hr.score - (clash ? 0.3 : 0) + (mine ? 0.35 : 0) - (tired ? 0.7 : 0), group: hr.group, label: T.HOUR[hr.group][hr.tone], clash, mine, tired, now: s.i === nowSlot };
   });
   const ranked = hours.slice().sort((x, y) => y.score - x.score);
-  ranked.slice(0, 2).forEach((x) => { if (x.score > 0) x.best = true; });
+  ranked.filter((x) => !x.tired).slice(0, 2).forEach((x) => { if (x.score > 0) x.best = true; });
   ranked.slice(-1).forEach((x) => { if (x.score < 0 || x.clash) x.worst = true; });
 
+  const me = [];
+  if (rh) {
+    const bestNames = hours.filter((x) => x.best).map((x) => `${x.from}~${x.to}`);
+    if (bestNames.length) me.push(`${rh.label}인 ${josa(N, '에게')} 오늘 가장 쓰기 좋은 시간은 ${bestNames.join(', ')}이에요. ${rh.type === 'evening' ? '이른 아침엔 몸이 덜 깨 있으니 손에 익은 일부터 하세요.' : rh.type === 'morning' ? '늦은 밤에 떠오른 결정은 내일 아침에 다시 보세요.' : '머리가 가장 잘 도는 때에 어려운 일 하나를 두세요.'}`);
+  }
+  const vFit = (a.values || []).find((v) => (T.VALUE_FIT[v] || []).includes(r.group));
+  if (vFit) me.push(fill(T.VALUE_DAY[vFit], { N }));
+  const sFit = (a.strengths || []).find((x) => (T.STR_FIT[r.group] || []).includes(x));
+  if (sFit) me.push(fill(T.STR_DAY[sFit], { N }));
   const mo = monthGZ(ymd);
   return {
     ...ymd, label: fmtD(ymd), gz, ko: `${r.ko}일`, god: r.god, zhiGod: r.zhiGod, group: r.group,
     tone: r.tone, toneLabel: T.TONE[r.tone].label, score: r.score,
     theme: one(G.theme, 'theme'), summary, good, care, events: events.slice(0, 4), personas,
-    life, focus, stressTip, hours,
+    life, focus, stressTip, hours, me, rhythm: rh,
     act: one(T.ACT[yEl], 'act'), color: T.COLOR[yEl], number: T.NUMBER[yEl], direction: T.DIRECTION[yEl], yEl,
     links: stories, month: { gz: mo.gz },
   };

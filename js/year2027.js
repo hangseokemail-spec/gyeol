@@ -2,7 +2,7 @@
 // 원자료 사주(네 기둥·용신·대운) + 검사 점수 + 이름 + 맞춤 질문 답 → 한 해 풀이
 import { readGZ, monthGZ, seeder, tojeong, samjae, nameElements, JIEQI_KO, GAN, ZHI } from './fortune.js';
 import { zhiLinks, ganLinks } from './sajuDeep.js';
-import { linkStory } from './futureDay.js';
+import { linkStory, rhythmOf } from './futureDay.js';
 import { fill, josa } from './util/text.js';
 import * as T from './copy/futureText.js';
 import * as YT from './copy/yearText.js';
@@ -248,6 +248,24 @@ export function year2027(ctx) {
 
   // 5) 성향·이름으로 보는 2027
   const traitLines = Object.keys(YT.TRAIT).filter((f) => ctx.flags[f]).slice(0, 4).map((f) => fill(YT.TRAIT[f], { N }));
+  // 결 3.10: 하루 리듬·가치관·강점(맞춤 질문)
+  const rh = rhythmOf(a);
+  const meLines = [];
+  if (rh) meLines.push(fill(T.CHRONO[rh.type].text, { N }));
+  const vName = (v) => (T.VALUES.find(([k]) => k === v) || [])[1] || v;
+  for (const v of (a.values || []).slice(0, 2)) {
+    const fitV = (T.VALUE_FIT[v] || []).includes(Y.group) || (T.VALUE_FIT[v] || []).includes(Y.zhiGroup);
+    const vm = pickMonths(months, (x) => (T.VALUE_FIT[v] || []).includes(x.group) && x.tone !== 'save', 3);
+    meLines.push(`${fill(T.VALUE_YEAR[v][fitV ? 'fit' : 'nofit'], { N })}${vm.length ? ` ${fill(T.VALUE_MONTHS, { V: vName(v), M: joinM(vm) })}` : ''}`);
+  }
+  const strs = a.strengths || [];
+  if (strs.length) {
+    const sName = (x) => (T.STRENGTHS.find(([k]) => k === x) || [])[1] || x;
+    const shine = strs.filter((x) => (T.STR_FIT[Y.group] || []).includes(x) || (T.STR_FIT[Y.zhiGroup] || []).includes(x));
+    const main = shine[0] || strs[0];
+    const need = (T.STR_FIT[Y.group] || []).find((x) => !strs.includes(x));
+    meLines.push(`${josa(N, '이')} 꼽은 강점은 ${josa(strs.map(sName).join('·'), '이에요')}. 그중 ${shine.length ? `${josa(sName(main), '이')} 올해 기운과 가장 잘 맞아요` : `${josa(sName(main), '을')} 올해 가장 앞에 세워 보세요`}. ${T.STR_YEAR[main]}${need ? ` 올해 기운이 바라는 건 ${sName(need)}이기도 해서, 이 부분은 의식해서 조금 더 써 보면 좋아요.` : ''}`);
+  }
   const ne = nameElements((ctx.card && ctx.card.nickname) || '');
   const neSet = [...new Set(ne.map((x) => x.el))];
   let nameT = '';
@@ -257,10 +275,10 @@ export function year2027(ctx) {
     else nameT = fill(YT.NAME.none, { N, E: neSet.join('·') });
     var nameFold = `이름 소리: ${ne.map((x) => `${x.ch}(${x.el})`).join(' ')} — 첫소리로 본 오행이에요.`;
   }
-  if (traitLines.length || nameT) {
+  if (traitLines.length || nameT || meLines.length) {
     sections.push({
-      id: 'y-me', emoji: '🪞', title: '내 성향과 이름으로 보는 2027',
-      blocks: [...traitLines.map(P), ...(nameT ? [P(nameT.replace(/\(([목화토금수·]+)\)/g, ''))] : []), ...(nameT ? [{ type: 'fold', title: '이름 소리 근거', blocks: [P(nameFold)] }] : [])],
+      id: 'y-me', emoji: '🪞', title: '내 성향·리듬·가치관으로 보는 2027',
+      blocks: [...meLines.map(P), ...traitLines.map(P), ...(nameT ? [P(nameT.replace(/\(([목화토금수·]+)\)/g, ''))] : []), ...(nameT ? [{ type: 'fold', title: '이름 소리 근거', blocks: [P(nameFold)] }] : [])],
     });
   }
 
@@ -313,6 +331,7 @@ export function year2027(ctx) {
   }
 
   const mind = [];
+  if (meLines.length && (a.values || []).length) mind.push(meLines.find((t) => t.includes('가장 중요하게')) || '');
   if (traitLines[0]) mind.push(traitLines[0]);
   if (a.stress && T.STRESS[a.stress]) mind.push(`힘든 달에 꺼내 쓸 처방은 이미 {N}이 알고 있어요. ${{ alone: '혼자 삭이는 대신 마음을 세 줄로 적어 두는 것', talk: '믿는 사람 한 명에게 털어놓는 것', move: '땀이 살짝 날 만큼 몸을 움직이는 것', work: '할 일을 늘리는 대신 하나를 지우는 것', treat: '작은 선물을 하되 상한선을 정해 두는 것' }[a.stress]}, 그거면 충분해요.`.replace('{N}', N));
   if (mind.length) end.push(mind.join(' '));
