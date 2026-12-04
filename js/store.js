@@ -188,6 +188,13 @@ const pubMe = (a) => (a ? { id: a.id, name: a.name || '' } : null);
 
 /** 이 기기의 현재 사람 → { id, name } | null */
 export function me() { return pubMe(currentAccount()); }
+/** AI 중계 서버에 보낼 로그인 토큰(결 3.7). 로그인 안 했거나 미리보기 모드면 null */
+export async function aiToken() {
+  if (mode !== 'remote') return null;
+  const acc = currentAccount();
+  if (!acc) return null;
+  try { return (await tokenOf(acc)).token; } catch { return null; }
+}
 /** 이 기기에서 불러온 적 있는 사람들 → [{ id, name }] (최근 순) */
 export function knownAccounts() { return readAccounts().map(pubMe); }
 /** 이 기기에서 불러온 적 있는 다른 사람으로 바꾸기 → { id, name } | null */

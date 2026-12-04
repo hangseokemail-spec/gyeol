@@ -1,0 +1,22 @@
+[Unit]
+Description=결 AI 중계 서버(운영자 키로 결·모둠결 AI 풀이)
+After=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/gyeol-ai
+EnvironmentFile=/opt/gyeol-ai/env
+ExecStart=/usr/bin/env node /opt/gyeol-ai/server.mjs
+Restart=always
+RestartSec=3
+MemoryMax=150M
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/gyeol-ai/data
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

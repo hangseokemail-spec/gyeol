@@ -1,0 +1,12 @@
+# 결 AI 중계 서버 (결 3.7 · 모둠결 2.4)
+
+운영자(선생님) Anthropic 키 하나로 결·모둠결 사용자 모두에게 AI 풀이를 해 주는 작은 Node 서버. 키는 서버 `data/secret.json`(권한 600)에만 있고 웹페이지에는 없다.
+
+- 주소: https://gyeol-ai.3-34-169-45.sslip.io (AWS Lightsail Ubuntu-2gb, 127.0.0.1:8820 → Caddy)
+- 설치: `sudo OWNER_UIDS=<운영자 파이어베이스 uid> bash install.sh` → `sudo bash caddy-add.sh`
+- 설정 파일 `/opt/gyeol-ai/env`: OWNER_UIDS(쉼표로 여러 개 — 결 계정·모둠결 선생님 계정), ALLOW_ORIGINS(깃허브 페이지·seoks.app)
+- 키·모델·켜고 끄기·하루 횟수는 앱에서 운영자 계정으로(결 맨 위 '내 정보' 옆 ⚙️)
+- 경로: GET /api/status · POST /api/ask(로그인 토큰 필수, SSE 그대로 흘려보냄) · GET/POST /api/admin, POST /api/admin/test(운영자만) · GET /health
+- 로그인 확인: 파이어베이스 ID 토큰 서명을 구글 공개 인증서로 직접 검증(aud·iss = gyeol-403a4)
+- 비용 지킴: 한 사람당 하루 횟수, 하루 전체 횟수, 동시 6건, 같은 풀이 저장(data/cache, 최대 4,000개), 결과 무관한 요청 거절 규칙
+- 되돌리기: `sudo systemctl disable --now gyeol-ai`, Caddyfile은 `/etc/caddy/Caddyfile.bak-before-gyeol-ai` 복원 후 validate → reload

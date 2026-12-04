@@ -1,6 +1,7 @@
 // 결 — 라우터와 화면
 // 해시 라우팅(#/...)이라 깃허브 페이지의 하위 경로(/저장소이름/)에서도 그대로 동작한다.
 import * as store from './store.js';
+import { CONFIG } from './config.js';
 import { SCALE, ITEMS, INTERLUDES } from './questions.js';
 import * as Q from './questions.js';
 import { scoreAnswers } from './scoring.js';
@@ -23,8 +24,8 @@ import { createAI } from './ai.js';
 import { selfRequest, pairRequest, askRequest } from './aiPrompts.js';
 
 const $app = document.getElementById('app');
-// AI 풀이(선택): 키는 이 기기 브라우저에만. 켜는 곳은 '내 정보'
-const AI = createAI({ prefix: 'gyeol', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-ink', toast: (t) => toast(t) });
+// AI 풀이: 결 3.7부터 운영자 키 하나로 모두에게(중계 서버). 설정은 운영자만 — 맨 위 '내 정보' 옆 ⚙️
+const AI = createAI({ prefix: 'gyeol', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-ink', toast: (t) => toast(t), server: CONFIG.aiServer ? { url: CONFIG.aiServer, token: () => store.aiToken() } : null });
 const $nav = document.getElementById('topnav');
 const PROG_KEY = 'gyeol.progress';
 const MODE_KEY = 'gyeol.pairMode';
@@ -152,12 +153,17 @@ async function shareLink(url, { title = '결', text = '' } = {}) {
 }
 
 // ---------- 화면 틀 ----------
+let navWho = undefined;
 function setNav() {
   const m = store.me();
+  const id = m ? m.id : null;
+  if (id !== navWho) { navWho = id; AI.refresh(); } // 로그인한 사람이 바뀌면 AI 상태(운영자 여부)도 다시
   put($nav, 
     m ? h('a', { href: `#/p/${m.id}`, class: 'nav-link', text: '내 결' }) : h('a', { href: '#/start', class: 'nav-link', text: '검사하기' }),
-    m ? h('a', { href: '#/me', class: 'nav-link', text: '내 정보' }) : h('a', { href: '#/login', class: 'nav-link', text: '불러오기' }));
+    m ? h('a', { href: '#/me', class: 'nav-link', text: '내 정보' }) : h('a', { href: '#/login', class: 'nav-link', text: '불러오기' }),
+    m && AI.isOwner() ? h('button', { type: 'button', class: 'nav-link nav-gear', 'aria-label': 'AI 풀이 설정(운영자)', title: 'AI 풀이 설정', text: '⚙️', onclick: () => AI.openSettings() }) : null);
 }
+AI.onChange(() => setNav());
 
 function page(cls, ...kids) {
   const el = h('div', { class: `page ${cls || ''}` }, ...kids);
@@ -1141,7 +1147,7 @@ async function viewProfile(ctx, id) {
     if (!aiBox) aiBox = AI.panel({
       title: `${josa(nim(card.nickname || prof.nickname), '의')} 점수 조합으로 더 풀어 보기`,
       intro: mine
-        ? '여섯 갈래 풀이는 정해진 문장에서 골라 써요. AI 풀이를 켜면 내 점수 조합에 꼭 맞춰 강점·약점·주의할 점, 대인관계, 앞날 계획을 더 세세하게 풀어 줘요(선택, 내 Anthropic API 키 필요).'
+        ? '여섯 갈래 풀이는 정해진 문장에서 골라 써요. AI 풀이를 켜면 내 점수 조합에 꼭 맞춰 강점·약점·주의할 점, 대인관계, 앞날 계획을 더 세세하게 풀어 줘요.'
         : '정해진 문장 위에, 이 사람 점수 조합에 꼭 맞춘 풀이를 Claude가 더 써 줘요.',
       sendNote: '보내는 것: 이름, 점수, 16유형 성향 코드, 사주 요약, 위 풀이의 요약. 생년월일·응답 원본은 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
       build: () => selfRequest(card, rep, { length: AI.get().length }),
@@ -1156,7 +1162,7 @@ async function viewProfile(ctx, id) {
     if (!mine) return null;
     if (!askBox) askBox = AI.ask({
       title: '내 상황 물어보기',
-      intro: '지금 고민을 적으면 내 결(성격·성향·사주 풀이)을 바탕으로 Claude가 답해 줘요(선택, 내 Anthropic API 키 필요). 받은 답은 저장하지 않아요.',
+      intro: '지금 고민을 적으면 내 결(성격·성향·사주 풀이)을 바탕으로 Claude가 답해 줘요. 받은 답은 저장하지 않아요.',
       examples: ['요즘 일이 손에 안 잡혀요. 어떻게 다시 힘을 낼까요?', '이직을 고민 중이에요. 나에게 맞는 일터는 어떤 곳일까요?', '가까운 사람과 자꾸 부딪혀요. 내가 먼저 바꿀 수 있는 건?', '새로 배우고 싶은 게 있는데, 어떻게 시작하면 오래 갈까요?'],
       sendNote: '보내는 것: 질문, 이름, 점수, 16유형 성향 코드, 사주 요약, 풀이 요약(깊은 풀이를 열었다면 그 요약 포함). 생년월일·응답 원본은 보내지 않아요.',
       build: (q) => askRequest(card, rep, deepCache && deepCache.sections ? deepCache : null, q),
@@ -1312,7 +1318,7 @@ async function viewPair(ctx, aId, bId) {
     const repNow = rep;
     put(aiSlot, AI.panel({
       title: `${modeObj.label || '이 관계'} 사이로 더 풀어 보기`,
-      intro: `두 사람 점수 조합과 고른 관계(${modeObj.label || ''})에 꼭 맞춰, 잘 맞물리는 순간과 어긋나기 쉬운 지점을 Claude가 더 세세하게 풀어 줘요(선택, Anthropic API 키 필요).`,
+      intro: `두 사람 점수 조합과 고른 관계(${modeObj.label || ''})에 꼭 맞춰, 잘 맞물리는 순간과 어긋나기 쉬운 지점을 Claude가 더 세세하게 풀어 줘요.`,
       sendNote: '보내는 것: 두 사람의 이름·점수·16유형 성향 코드·사주 요약과 위 풀이의 요약. 생년월일·응답 원본은 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
       build: () => pairRequest(A.card, B.card, repNow, modeObj, { length: AI.get().length }),
       offHidden: !m,
