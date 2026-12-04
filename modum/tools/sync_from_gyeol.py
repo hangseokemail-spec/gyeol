@@ -20,7 +20,7 @@ SRC_JS, DST_JS = os.path.join(ROOT, 'js'), os.path.join(MODUM, 'js')
 SKIP = {  # 결에서 가져오지 않는 파일(모둠결은 쓰지 않거나 따로 있음)
     'app.js', 'store.js', 'config.js', 'preview2027.js', 'shareImage.js',
     'daily.js', 'copy/dailyText.js',  # 오늘의 결(결 3.6)은 결에만 — 모둠결에는 넣지 않음(사용자 지시 2026-12-04)
-    'fortune.js', 'futureDay.js', 'year2027.js', 'copy/futureText.js', 'copy/yearText.js',  # 미래 엿보기(결 3.8)도 결에만
+    'fortune.js', 'futureDay.js', 'year2027.js', 'copy/futureText.js', 'copy/yearText.js', 'copy/tojeongText.js',  # 미래 엿보기(결 3.8)도 결에만
     'copy/pairModes/lover.js', 'copy/pairModes/family.js', 'copy/pairModes/work.js', 'copy/pairModes/mentor.js',
     'copy/pairModes/saju/lover.js', 'copy/pairModes/saju/family.js', 'copy/pairModes/saju/work.js', 'copy/pairModes/saju/mentor.js',
 }

@@ -6,6 +6,7 @@ import { linkStory } from './futureDay.js';
 import { fill, josa } from './util/text.js';
 import * as T from './copy/futureText.js';
 import * as YT from './copy/yearText.js';
+import { TJ144, TJ_SRC, TJ_HAN } from './copy/tojeongText.js';
 
 const YEAR = 2027, YGZ = '丁未';
 const ML = (m) => `${m}월`;
@@ -198,10 +199,18 @@ export function year2027(ctx) {
   const tj = tojeong(ctx.full, YEAR);
   if (tj) {
     const up = YT.TJ_UP[tj.upper];
+    const tx = TJ144[tj.code];
+    const TONE_TJ = { good: '반가운 괘', mid: '고르게 흐르는 괘', hard: '조심해서 건너는 괘' };
     sections.push({
       id: 'y-tojeong', emoji: '📜', title: `토정비결 — ${tj.code}괘`,
-      subtitle: `상괘 ${tj.upper} · 중괘 ${tj.mid} · 하괘 ${tj.lower}`,
+      subtitle: tx ? `${tx[0]} · ${TONE_TJ[tx[3]]}` : `상괘 ${tj.upper} · 중괘 ${tj.mid} · 하괘 ${tj.lower}`,
       blocks: [
+        ...(tx ? [
+          { type: 'lead', text: `**${TJ_HAN[tj.code] || ''}** (${tx[0]})` },
+          P(`풀어 읽으면 — ${tx[1]}`),
+          P(tx[2]),
+          { type: 'h3', text: '괘의 모양으로 한 번 더' },
+        ] : []),
         P(`${up.name}. ${up.text}`),
         P(YT.TJ_MID[tj.mid]),
         P(YT.TJ_LOW[tj.lower]),
@@ -210,7 +219,7 @@ export function year2027(ctx) {
           { k: '중괘', v: `음력 생월 ${tj.lmonth}월의 2027년 월건 ${tj.mGZ}의 월건수 ${tj.wolgeon} + 그 달 날수 ${tj.monthLen} → 6으로 나눈 나머지 ${tj.mid}` },
           { k: '하괘', v: `2027년 음력 ${tj.lmonth}월 ${tj.lday}일(양력 ${tj.birthDay2027.m}월 ${tj.birthDay2027.d}일)의 일진 ${tj.dGZ}의 일진수 ${tj.iljin} + 생일 ${tj.lday} → 3으로 나눈 나머지 ${tj.lower}` },
         ] },
-        { type: 'callout', tone: 'info', text: YT.TJ_NOTE },
+        { type: 'callout', tone: 'info', text: `${YT.TJ_NOTE} ${TJ_SRC}` },
       ],
     });
   }
@@ -276,7 +285,10 @@ export function year2027(ctx) {
   end.push(relBits.join(' ').replace(/\.\./g, '.'));
   const bodyEnd = hp.slice(1).filter((t) => !t.includes('처방')).slice(0, 2);
   if (bodyEnd.length) end.push(`몸으로 보면, ${B.body} ${bodyEnd.join(' ')}`);
-  if (tj) end.push(`토정비결로 뽑은 ${tj.code}괘도 결을 보태요. ${YT.TJ_UP[tj.upper].text} ${YT.TJ_LOW[tj.lower]}`);
+  if (tj) {
+    const tx = TJ144[tj.code];
+    end.push(tx ? `토정비결로 뽑은 ${tj.code}괘는 "${tx[0]}", ${tx[1].replace(/\.$/, '')}는 뜻이에요. ${tx[2]} ${YT.TJ_LOW[tj.lower]}` : `토정비결로 뽑은 ${tj.code}괘도 결을 보태요. ${YT.TJ_UP[tj.upper].text} ${YT.TJ_LOW[tj.lower]}`);
+  }
   const mind = [];
   if (traitLines[0]) mind.push(traitLines[0]);
   if (a.stress && T.STRESS[a.stress]) mind.push(`힘든 달에 꺼내 쓸 처방은 이미 {N}이 알고 있어요. ${{ alone: '혼자 삭이는 대신 마음을 세 줄로 적어 두는 것', talk: '믿는 사람 한 명에게 털어놓는 것', move: '땀이 살짝 날 만큼 몸을 움직이는 것', work: '할 일을 늘리는 대신 하나를 지우는 것', treat: '작은 선물을 하되 상한선을 정해 두는 것' }[a.stress]}, 그거면 충분해요.`.replace('{N}', N));
@@ -292,7 +304,7 @@ export function year2027(ctx) {
     { k: '12운성', v: Y.stage ? `일간이 未에서 ${Y.stage}` : '-' },
     { k: '기둥과의 관계', v: Y.links.length ? Y.links.map((l) => `${l.on === 'gan' ? '천간' : T.AREA_SHORT[l.pos]} ${l.type}`).join(', ') : '크게 걸리는 관계 없음' },
     ...(dw ? [{ k: '대운', v: `${dw.ko}(${dw.from}~${dw.to}) · ${T.TONE[dw.tone].label}` }] : []),
-    ...(tj ? [{ k: '토정비결', v: `${tj.code}괘` }] : []),
+    ...(tj ? [{ k: '토정비결', v: `${tj.code}괘${TJ144[tj.code] ? ` ${TJ144[tj.code][0]}` : ''}` }] : []),
     ...(sj ? [{ k: '삼재', v: sj }] : []),
   ];
 
