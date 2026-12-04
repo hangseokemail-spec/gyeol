@@ -88,6 +88,11 @@ const BLOCKS = {
 
   h3: (b) => h('h3', { class: 'b-h3', text: b.text }),
 
+  // 접기(결 3.9): 근거·원문처럼 궁금한 사람만 여는 칸 — { type:'fold', title, blocks:[...] }
+  fold: (b, opts) => h('details', { class: 'b-fold' },
+    h('summary', { text: b.title || '자세히 보기' }),
+    h('div', { class: 'b-fold-body' }, (b.blocks || []).map((x) => renderBlock(x, opts)))),
+
   tags: (b) => h('ul', { class: 'b-tags', 'aria-label': '태그' },
     (b.items || []).filter(Boolean).map((t) => h('li', { class: 'tag', text: String(t).startsWith('#') ? String(t) : `#${t}` }))),
 

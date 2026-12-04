@@ -741,3 +741,14 @@ select.field {
 .fbasis > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .nav-link { white-space: nowrap; }
 @media (max-width: 390px) { .nav-link { padding: 10px 6px; font-size: 14px; } }
+
+/* 접기 칸 (결 3.9) — 근거·원문 */
+.b-fold { margin: 16px 0 4px; border-top: 1px dashed var(--line-strong); padding-top: 10px; }
+.b-fold > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; list-style: none; }
+.b-fold > summary::-webkit-details-marker { display: none; }
+.b-fold > summary::before { content: '＋ '; color: var(--ink-3); }
+.b-fold[open] > summary::before { content: '－ '; }
+.b-fold-body { margin-top: 8px; font-size: 14.5px; color: var(--ink-2); }
+.b-fold-body .b-p, .b-fold-body p { line-height: 1.7; }
+.ftop { margin-bottom: 8px; }
+.ftop .b-h3 { margin-top: 0; }

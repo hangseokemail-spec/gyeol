@@ -10,7 +10,13 @@ import * as T from './copy/deepText.js';
 
 const P = (text) => ({ type: 'p', text });
 const LEAD = (text) => ({ type: 'lead', text });
-const WHY = (text) => ({ type: 'callout', tone: 'info', text: `**왜 이렇게 보나요** ${text}` });
+const WHY = (text) => ({ type: 'callout', tone: 'info', why: true, text });
+// 결 3.9: 근거('왜 이렇게 보나요')는 풀이 아래 접는 칸으로 — 화면에는 나에게 무슨 뜻인지가 먼저
+function foldWhy(sec) {
+  const why = (sec.blocks || []).filter((b) => b && b.why);
+  if (!why.length) return sec;
+  return { ...sec, blocks: [...sec.blocks.filter((b) => !(b && b.why)), { type: 'fold', title: '왜 이렇게 보나요 (사주 근거)', blocks: why.map((b) => ({ type: 'p', text: b.text })) }] };
+}
 
 export function deepReport(card, deep, opts = {}) {
   if (!deep) return null;
@@ -40,7 +46,7 @@ export function deepReport(card, deep, opts = {}) {
 
   const sections = [
     secYong(), secPlace(), secGap(), secLinks(), secGyeok(), secFlow(),
-  ].filter(Boolean);
+  ].filter(Boolean).map(foldWhy);
 
   return {
     title: '깊은 풀이',

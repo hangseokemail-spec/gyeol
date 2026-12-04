@@ -347,7 +347,7 @@ function todayBox(prof, pid) {
   const row = (label, text) => h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: label }), h('span', { class: 'today-v' }, rich(text)));
   return h('section', { class: `today today-${R.tone}`, 'aria-label': '오늘의 결' },
     h('div', { class: 'today-head' },
-      h('p', { class: 'today-date' }, h('strong', { text: '오늘의 결' }), ` · ${R.m}월 ${R.d}일 ${R.ko}`),
+      h('p', { class: 'today-date' }, h('strong', { text: '오늘의 결' }), ` · ${R.m}월 ${R.d}일`),
       h('span', { class: 'today-badge', text: R.toneLabel })),
     h('h2', { class: 'today-theme', text: R.theme }),
     ...R.lines.map((t) => h('p', { class: 'today-line' }, rich(t))),
@@ -357,7 +357,7 @@ function todayBox(prof, pid) {
       row('작은 실천', R.act),
       row('오늘의 색', `${R.color} — 소품 하나로 슬쩍 들여 보세요.`)),
     R.next.length ? h('div', { class: 'today-next' }, R.next.map((x, i) => h('div', { class: `today-nx today-${x.tone}` },
-      h('span', { class: 'today-nx-d', text: `${i === 0 ? '내일' : '모레'} · ${x.ko}` }),
+      h('span', { class: 'today-nx-d', text: i === 0 ? '내일' : '모레' }),
       h('span', { class: 'today-nx-t', text: `${x.toneLabel} · ${x.theme}` })))) : null,
     h('div', { class: 'btn-row' }, linkBtn('오늘 자세히 · 시간표', '#/future/today', 'btn-line btn-sm'), linkBtn('2027년 총평', '#/future/y2027', 'btn-text small')),
     h('p', { class: 'fine', text: R.note }));
@@ -378,7 +378,7 @@ function todayBoxFull(prof, pid, raw) {
   const bestH = D.hours.filter((x) => x.best).map((x) => `${x.ko}(${x.from}~${x.to}) ${x.label}`).join(', ');
   return h('section', { class: `today today-${D.tone}`, 'aria-label': '오늘의 결' },
     h('div', { class: 'today-head' },
-      h('p', { class: 'today-date' }, h('strong', { text: '오늘의 결' }), ` · ${D.m}월 ${D.d}일 ${D.ko}`),
+      h('p', { class: 'today-date' }, h('strong', { text: '오늘의 결' }), ` · ${D.m}월 ${D.d}일`),
       h('span', { class: 'today-badge', text: D.toneLabel })),
     h('h2', { class: 'today-theme', text: D.theme }),
     h('p', { class: 'today-line' }, rich(D.summary[0])),
@@ -388,7 +388,7 @@ function todayBoxFull(prof, pid, raw) {
       bestH ? row('좋은 시간', bestH) : null,
       row('작은 실천', D.act)),
     h('div', { class: 'today-next' }, nx.map((x, i) => h('div', { class: `today-nx today-${x.tone}` },
-      h('span', { class: 'today-nx-d', text: `${i === 0 ? '내일' : '모레'} · ${x.ko}일` }),
+      h('span', { class: 'today-nx-d', text: i === 0 ? '내일' : '모레' }),
       h('span', { class: 'today-nx-t', text: `${x.toneLabel} · ${x.theme}` })))),
     h('div', { class: 'btn-row' }, linkBtn('오늘 자세히 · 시간표', '#/future/today', 'btn-line btn-sm'), linkBtn('2027년 총평', '#/future/y2027', 'btn-line btn-sm')),
     h('p', { class: 'fine', text: '그날의 일진을 내 사주 네 기둥과 맞춰 본 재미로 읽는 풀이예요.' }));
@@ -455,6 +455,9 @@ async function viewHome(ctx) {
 }
 
 // ====================================================================== 미래 엿보기 (결 3.8, 본인만)
+const LINK_PLAIN = { 육합: '마음이 잘 맞음', 반합: '힘이 모임', 충: '흔들림', 형: '꼬임', 파: '틈', 해: '은근한 방해', 원진: '괜한 서운함', 자형: '스스로 몰아붙임', 같은: '같은 기운', 천간합: '끌림·약속', 천간충: '뜻이 부딪힘' };
+const EL_KO = { 목: '나무', 화: '불', 토: '흙', 금: '쇠', 수: '물' };
+const plainHead = (s) => (s && (LINK_PLAIN[s.type] || String(s.head || '').replace(/\(.+\)/, '').trim())) || '';
 const F_TABS = [{ id: 'today', label: '오늘' }, { id: 'week', label: '이번 주' }, { id: 'month', label: '이번 달' }, { id: 'y2027', label: '2027년' }];
 const ASK_LATER = 'gyeol.future.askLater';
 
@@ -463,7 +466,7 @@ function dayDetail(D) {
   const ul = (items, cls) => h('ul', { class: `b-list b-list-${cls}` }, items.filter(Boolean).map((t) => h('li', null, h('span', { class: 'li-text' }, rich(t)))));
   return h('div', { class: `fday today-${D.tone}` },
     h('div', { class: 'today-head' },
-      h('p', { class: 'today-date' }, h('strong', { text: D.label }), ` · ${D.ko} · ${D.god}의 날`),
+      h('p', { class: 'today-date' }, h('strong', { text: D.label })),
       h('span', { class: 'today-badge', text: D.toneLabel })),
     h('h2', { class: 'today-theme', text: D.theme }),
     ...D.summary.map((t) => h('p', { class: 'today-line' }, rich(t))),
@@ -474,7 +477,7 @@ function dayDetail(D) {
     h('h3', { class: 'b-h3', text: '조심할 점' }), ul(D.care, 'warn'),
     h('h3', { class: 'b-h3', text: '이런 일이 생길 수 있어요' }),
     h('ol', { class: 'fevents' }, D.events.map((e) => h('li', null,
-      e.tag ? h('span', { class: 'fev-tag', text: e.tag }) : null,
+      e.tag ? h('span', { class: 'fev-tag', text: e.tag.replace(/\(.+\)/, '').trim() }) : null,
       h('p', { class: 'fev-what' }, rich(e.what)),
       h('p', { class: 'fev-how' }, h('strong', { text: '그럴 땐 ' }), rich(e.how))))),
     D.stressTip ? h('aside', { class: 'b-callout b-callout-fun' }, h('p', null, rich(D.stressTip))) : null,
@@ -487,7 +490,13 @@ function dayDetail(D) {
     h('p', { class: 'fine', text: T_HOUR_NOTE }),
     h('div', { class: 'today-rows' },
       row('작은 실천', D.act),
-      row('도움 되는 것', `색은 ${D.color}, 숫자는 ${D.number}, 방향은 ${D.direction} — 나를 살리는 ${D.yEl} 기운의 것들이에요.`)));
+      row('도움 되는 것', `색은 ${D.color}, 숫자는 ${D.number}, 방향은 ${D.direction} — 나를 살리는 ${EL_KO[D.yEl] || D.yEl} 기운의 것들이에요.`)),
+    renderBlock({ type: 'fold', title: '왜 이렇게 보나요 (사주 근거)', blocks: [
+      { type: 'p', text: `오늘 일진은 ${D.gz}(${D.ko})예요. 일진의 천간은 나에게 ${D.god}, 지지 속 본기는 ${D.zhiGod}이라 '${D.theme}'으로 읽었어요.` },
+      { type: 'p', text: `나를 살리는 기운은 ${D.yEl}(${EL_KO[D.yEl] || ''})이고, 오늘 기운을 거기에 견주면 '${D.toneLabel}'이에요. 이번 달 월건은 ${D.month.gz}예요.` },
+      ...(D.links.length ? [{ type: 'p', text: `사주 기둥과의 관계: ${D.links.map((l) => `${({ day: '일지', month: '월지', year: '년지', time: '시지', self: '일간' })[l.pos] || ''} ${l.head}`).join(' · ')}` }] : []),
+      { type: 'p', text: `시간표의 시진 간지: ${D.hours.map((x) => `${x.ko} ${x.gan}${x.zhi}`).join(', ')}` },
+    ] }));
 }
 
 async function viewFuture(ctx, tab) {
@@ -587,7 +596,7 @@ async function viewFuture(ctx, tab) {
       h('span', { class: 'fwk-d', text: `${d.tag} ${d.m}/${d.d}` }),
       h('span', { class: 'today-badge', text: d.toneLabel }),
       h('span', { class: 'fwk-t', text: d.theme }),
-      d.link ? h('span', { class: 'fwk-l', text: `${({ day: '가까운 관계', month: '일', year: '집안', time: '계획', self: '나' })[d.link.pos] || ''} ${d.link.type}` }) : null)));
+      d.link ? h('span', { class: 'fwk-l', text: `${({ day: '가까운 관계', month: '일', year: '집안', time: '계획', self: '나' })[d.link.pos] || ''} · ${LINK_PLAIN[d.link.type] || ''}` }) : null)));
     put(content,
       h('p', { class: 'group-lead' }, rich(W.lead)),
       h('ul', { class: 'b-list b-list-tip' }, W.plan.map((t) => h('li', null, h('span', { class: 'li-text' }, rich(t))))),
@@ -606,7 +615,7 @@ async function viewFuture(ctx, tab) {
         content.querySelectorAll('.fcal-d').forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on');
         put(detail, dayDetail(readDay(fx, d, { isToday: d.key === today.key })));
         detail.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
-      } }, h('span', { class: 'fcal-n', text: String(d.d) }), h('span', { class: 'fcal-g', text: d.ko }), h('span', { class: 'fcal-t', text: d.toneLabel === '쉬어 가기' ? '쉼' : d.toneLabel })));
+      } }, h('span', { class: 'fcal-n', text: String(d.d) }), h('span', { class: 'fcal-t', text: d.toneLabel === '쉬어 가기' ? '쉼' : d.toneLabel })));
     }
     const nav = (n) => { let { y, m: mm } = my; mm += n; if (mm < 1) { mm = 12; y--; } if (mm > 12) { mm = 1; y++; } my = { y, m: mm }; drawMonth(); };
     const fmt = (arr) => arr.map((d) => `${d.d}일(${'일월화수목금토'[d.dow]})`).join(', ');
@@ -616,10 +625,11 @@ async function viewFuture(ctx, tab) {
         h('h2', { class: 'block-title', text: `${M.y}년 ${M.m}월` }),
         btn('›', () => nav(1), 'btn-line btn-sm', { 'aria-label': '다음 달' })),
       ...M.parts.map((p) => h('div', { class: 'fmonth-part' },
-        h('p', { class: 'small muted', text: `${p.fromDay === 1 && M.parts.length > 1 ? `${M.m}월 ${p.toDay}일까지` : `${M.m}월 ${p.fromDay}일 ${p.jie}부터`} · ${GAN_KO(p.gz)}월(${p.gz}) · ${p.toneLabel}` }),
+        h('p', { class: 'small muted', text: `${p.fromDay === 1 && M.parts.length > 1 ? `${M.m}월 ${p.toDay}일까지` : `${M.m}월 ${p.fromDay}일부터`} · ${p.toneLabel}` }),
         h('p', null, rich(p.text)),
-        p.stories.length ? h('ul', { class: 'b-list b-list-plain' }, p.stories.filter((s) => s.type !== '같은').map((s) => h('li', null, h('strong', { class: 'li-title', text: `${s.area} · ${s.head}` }), h('span', { class: 'li-text' }, rich(`${s.ex} ${s.how}`))))) : null,
-        p.personas[0] ? h('p', { class: 'small' }, rich(p.personas[0])) : null)),
+        p.stories.length ? h('ul', { class: 'b-list b-list-plain' }, p.stories.filter((s) => s.type !== '같은').map((s) => h('li', null, h('strong', { class: 'li-title', text: `${s.area} · ${plainHead(s)}` }), h('span', { class: 'li-text' }, rich(`${s.ex} ${s.how}`))))) : null,
+        p.personas[0] ? h('p', { class: 'small' }, rich(p.personas[0])) : null,
+        renderBlock({ type: 'fold', title: '왜 이렇게 보나요', blocks: [{ type: 'p', text: `${p.jie}(${p.from.m}월 ${p.from.d}일)부터 ${GAN_KO(p.gz)}월(${p.gz})이에요. 월건의 천간이 나에게 ${p.r.god}이라 '${p.theme}'로 읽었어요.${p.stories.length ? ` 사주 기둥과의 관계: ${p.stories.map((s) => `${s.area} ${s.head}`).join(' · ')}` : ''}` }] }))),
       h('div', { class: 'today-rows' },
         M.best.length ? h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: '힘이 붙는 날' }), h('span', { class: 'today-v', text: fmt(M.best) })) : null,
         M.care.length ? h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: '아껴 쓸 날' }), h('span', { class: 'today-v', text: fmt(M.care) })) : null),
@@ -639,19 +649,26 @@ async function viewFuture(ctx, tab) {
         h('span', { class: 'fmon-t', text: x.theme }),
         h('span', { class: 'fmon-tags' }, x.tags.map((t) => h('span', { class: `ftag ftag-${t.k}`, text: t.t })))),
       h('div', { class: 'fmon-body' },
-        h('p', { class: 'small muted', text: `${x.from.m}월 ${x.from.d}일 ${x.jie}부터 · ${GAN_KO(x.gz)}월(${x.gz}) · ${x.god}의 달` }),
+        h('p', { class: 'small muted', text: `${x.from.m}월 ${x.from.d}일부터 ${x.next.m}월 ${x.next.d - 1}일까지 · ${x.toneLabel}` }),
         x.note ? h('p', { class: 'small' }, rich(x.note)) : null,
         h('p', null, rich(x.para)),
-        ...x.yearMeet.map((t) => h('aside', { class: 'b-callout b-callout-info' }, h('p', null, rich(t)))),
-        x.stories.filter((s) => s.type !== '같은').length ? h('ul', { class: 'b-list b-list-plain' }, x.stories.filter((s) => s.type !== '같은').map((s) => h('li', null, h('strong', { class: 'li-title', text: `${s.area} · ${s.head}` }), h('span', { class: 'li-text' }, rich(`${s.ex} ${s.how}`))))) : null,
+        x.life ? h('div', { class: 'fday-me' }, h('p', null, h('strong', { text: '내 생활에서는 ' }), rich(x.life)), ...x.focusLines.map((t) => h('p', null, rich(t)))) : (x.focusLines.length ? h('div', { class: 'fday-me' }, ...x.focusLines.map((t) => h('p', null, rich(t)))) : null),
+        x.stories.filter((s) => s.type !== '같은').length ? h('ul', { class: 'b-list b-list-plain' }, x.stories.filter((s) => s.type !== '같은').map((s) => h('li', null, h('strong', { class: 'li-title', text: `${s.area} · ${plainHead(s)}` }), h('span', { class: 'li-text' }, rich(`${s.ex} ${s.how}`))))) : null,
+        h('h3', { class: 'b-h3', text: '이달 좋은 점' }),
         h('ul', { class: 'b-list b-list-good' }, x.good.map((t) => h('li', null, h('span', { class: 'li-text', text: t })))),
+        h('h3', { class: 'b-h3', text: '이달 조심할 점' }),
         h('ul', { class: 'b-list b-list-warn' }, x.care.map((t) => h('li', null, h('span', { class: 'li-text', text: t })))),
         h('p', null, h('strong', { text: '이달 해 볼 것 ' }), x.try),
-        ...x.focusLines.map((t) => h('p', { class: 'small' }, rich(t))),
-        x.persona ? h('p', { class: 'small' }, rich(x.persona)) : null));
+        x.persona ? h('p', { class: 'small' }, rich(x.persona)) : null,
+        renderBlock({ type: 'fold', title: '왜 이렇게 보나요', blocks: [
+          { type: 'p', text: `${x.jie}(${x.from.m}월 ${x.from.d}일)부터 ${GAN_KO(x.gz)}월(${x.gz})이에요. 월건의 천간이 나에게 ${x.god}, 지지 속 본기가 ${x.zhiGod}이에요.` },
+          ...x.yearMeet.map((t) => ({ type: 'p', text: t })),
+          ...(x.stories.length ? [{ type: 'p', text: `사주 기둥과의 관계: ${x.stories.map((s) => `${s.area} ${s.head}`).join(' · ')}` }] : []),
+        ] })));
     put(content,
       h('div', { class: 'year-head' },
         h('h2', { class: 'block-title', text: Y.title })),
+      h('section', { class: 'fday ftop' }, h('h3', { class: 'b-h3', text: '먼저 꼭 알아 둘 것' }), renderBlock({ type: 'kv', items: Y.top })),
       renderSections(Y.sections.slice(0, 2)),
       h('section', { class: 'sec' },
         h('header', { class: 'sec-head' }, h('h2', { class: 'sec-title' }, h('span', { class: 'sec-emoji', 'aria-hidden': 'true', text: '📅' }), h('span', { text: '달마다 흐름과 효과' })),
