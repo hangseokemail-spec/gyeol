@@ -1,11 +1,12 @@
 // 사주 계산 + 사주 문구 [S]
 // - 계산: 전역 Solar / Lunar (vendor/lunar.js, lunar-javascript 1.7.8)만 사용한다. 노드 전용 API 금지.
 // - 문구: copy/sajuText.js
-// 내보내기: REGIONS, computeSaju, toPublicSaju, sajuSnippets, sajuSelfSections, sajuPillarsBlock
+// 내보내기: REGIONS, computeSaju, toPublicSaju(+용신 오행, 3.6), sajuSnippets, sajuSelfSections, sajuPillarsBlock
 //          (+ 궁합 모듈이 함께 쓰는 표: GAN, ZHI, ELEMENTS, ELEMENT_COLORS, ganInfo, zhiInfo, tenGodOf)
 import { fill } from './util/text.js';
 import { buildSnippets, buildSelfSections } from './copy/sajuText.js';
 import { koreanLunarToSolar } from './klunar.js';
+import { yongsinPublic } from './sajuDeep.js';
 
 /* ───────────────────────── 기본 표 ───────────────────────── */
 
@@ -484,6 +485,9 @@ export function toPublicSaju(full) {
   }
   if (out.daewoon === undefined) out.daewoon = null;
   if (out.seasonRel === undefined) delete out.seasonRel;
+  // 결 3.6: 용신 오행 하나만 공개(관계·오늘의 결에 씀). 자리별 십성 등 자세한 재료는 본인 화면에서 원자료로 계산한다.
+  const ys = yongsinPublic(full);
+  if (ys) out.yongsin = ys;
   return out;
 }
 

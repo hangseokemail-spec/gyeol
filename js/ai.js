@@ -25,6 +25,11 @@ const CACHE_MAX = 60;
 
 const CSS = `
 .ai-panel{margin:30px 0 8px;padding:18px 18px 16px;border:1px solid var(--line-strong);border-radius:12px;background:color-mix(in srgb,var(--paper-2) 55%,transparent)}
+.ai-q{width:100%;min-height:84px;resize:vertical;font:inherit;line-height:1.6;margin:4px 0 0}
+.ai-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.ai-chip{font:inherit;font-size:13px;padding:5px 10px;border-radius:99px;border:1px solid var(--line-strong);background:transparent;color:var(--ink-2);cursor:pointer;text-align:left}
+.ai-qline{font-size:14px;color:var(--ink-3);margin:16px 0 8px}
+.ai-ans:empty{display:none}
 .ai-panel.ai-compact{margin:12px 0 0;padding:12px 14px;border-radius:10px}
 .ai-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 6px}
 .ai-title{font-family:var(--serif);font-size:19px;margin:0}
@@ -419,5 +424,70 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     return box;
   }
 
-  return { get, save, clearKey, ready, modelLabel, onChange, call, openSettings, statusBox, panel, cacheClear, MODELS, LENGTHS };
+  /**
+   * 내 상황 물어보기 칸(결 3.6). 받은 답은 이 화면에만 두고 저장하지 않는다.
+   * @param {{title:string, intro?:string, examples?:string[], build:(q:string)=>object, sendNote?:string, offHidden?:boolean, onLeave?:Function}} o
+   */
+  function ask(o) {
+    ensureCss();
+    const box = h('section', { class: 'ai-panel ai-ask', 'aria-live': 'polite' });
+    let ctrl = null, lastQ = '', lastErr = '';
+    const ta = h('textarea', { class: 'field ai-q', rows: '3', maxlength: '300', placeholder: '예: 요즘 일이 손에 안 잡혀요. 어떻게 다시 힘을 낼까요?' });
+    const out = h('div', { class: 'ai-ans' });
+    const head = (badge) => h('div', { class: 'ai-head' }, h('h3', { class: 'ai-title', text: o.title || '내 상황 물어보기' }), badge ? h('span', { class: 'ai-badge', text: badge }) : null);
+    const chips = (o.examples || []).length ? h('div', { class: 'ai-chips' }, o.examples.map((t) => h('button', { type: 'button', class: 'ai-chip', text: t, onclick: () => { ta.value = t; ta.focus(); } }))) : null;
+    const draw = () => {
+      if (ctrl) return;
+      if (!ready()) {
+        if (o.offHidden) { box.hidden = true; box.replaceChildren(); return; }
+        box.hidden = false;
+        box.replaceChildren(head('선택'), h('p', { class: 'ai-intro', text: o.intro || '지금 고민을 적으면 내 결을 바탕으로 Claude가 답해 줘요. Anthropic API 키가 있어야 해요.' }),
+          h('div', { class: 'ai-row' }, B('AI 풀이 켜기', () => openSettings({ onSaved: draw }), 'btn-line btn-sm')));
+        return;
+      }
+      box.hidden = false;
+      const s = get();
+      box.replaceChildren(head(modelLabel(s.model)),
+        h('p', { class: 'ai-intro', text: o.intro || '지금 고민을 적으면 내 결을 바탕으로 답해 줘요.' }),
+        chips, ta,
+        lastErr ? h('p', { class: 'ai-err', role: 'alert', text: lastErr }) : null,
+        h('div', { class: 'ai-row' }, B('물어보기', () => run(), mainBtn), B('설정', () => openSettings({ onSaved: draw }), 'btn-text small')),
+        out,
+        o.sendNote ? h('p', { class: 'ai-meta', text: o.sendNote }) : null);
+    };
+    async function run() {
+      if (ctrl) return;
+      const q = String(ta.value || '').trim();
+      if (q.length < 4) { toast('궁금한 걸 조금 더 적어 주세요'); ta.focus(); return; }
+      let req = null;
+      try { req = o.build(q); } catch (e) { console.warn('질문을 짜지 못했어요', e); }
+      if (!req) return;
+      const s = get();
+      lastErr = ''; lastQ = q;
+      ctrl = new AbortController();
+      const ansBody = h('div');
+      const status = h('p', { class: 'ai-meta', text: `${josa(modelLabel(s.model), '이')} 답을 쓰는 중이에요…` });
+      out.replaceChildren(h('p', { class: 'ai-qline', text: `물은 것: ${q}` }), ansBody, status, h('div', { class: 'ai-row' }, B('멈추기', () => ctrl && ctrl.abort(), 'btn-line btn-sm')));
+      let shown = 0;
+      const paint = (t) => { if (t.length - shown < 24 && shown) return; shown = t.length; ansBody.replaceChildren(mdToDom(t)); };
+      try {
+        const r = await call({ ...req, onText: paint, signal: ctrl.signal, settings: s });
+        ctrl = null;
+        out.replaceChildren(h('p', { class: 'ai-qline', text: `물은 것: ${lastQ}` }), mdToDom(r.text),
+          h('div', { class: 'ai-row' }, B('글로 복사', async () => { try { await navigator.clipboard.writeText(r.text); toast('답을 복사했어요'); } catch { toast('복사하지 못했어요'); } }, 'btn-text small')));
+        ta.value = '';
+      } catch (e) {
+        ctrl = null;
+        lastErr = e && e.name === 'AbortError' ? '멈췄어요.' : ((e && e.message) || '답을 받지 못했어요.');
+        out.replaceChildren();
+        draw();
+      }
+    }
+    draw();
+    const off = onChange(() => { if (!ctrl) draw(); });
+    if (o.onLeave) o.onLeave(() => { off(); if (ctrl) { try { ctrl.abort(); } catch { /* 무시 */ } } });
+    return box;
+  }
+
+  return { get, save, clearKey, ready, modelLabel, onChange, call, openSettings, statusBox, panel, ask, cacheClear, MODELS, LENGTHS };
 }

@@ -20,6 +20,9 @@ import { makePlans, placeInto, evaluate, describePlan, ACTIVITY } from './groupi
 import { TEST_ITEMS, teamScores, teamSection } from './school/teamItems.js?v=2.0.1';
 import { pruneSlimReport } from './school/slimReport.js';
 import { createAI } from './ai.js';
+import { askRequest } from './aiPrompts.js';
+import { deepSaju } from './sajuDeep.js';
+import { deepReport } from './reportDeep.js';
 import { teamRequest, studentRequest } from './school/aiSchool.js';
 
 const APP = '모둠결';
@@ -463,7 +466,38 @@ function selfView(card, { back, backLabel, who = 'self', note, foot = null }) {
     put(content, h('p', { class: 'block-sub', text: '같은 사람을 여러 렌즈로 따로 봐요. 사주와 이름 풀이는 재미로 읽는 해석이에요.' }), renderCards(pseudo, (x) => openDetail(x.__full, opts), { moreLabel: '이 렌즈로 보기' }));
   };
   const drawManual = () => { const m = pick('manual'); put(content, m ? renderSections([m]) : h('p', { class: 'muted', text: '사용 설명서를 짜지 못했어요.' })); };
-  const draw = (v) => ({ all: drawAll, lens: drawLens, manual: drawManual }[v] || drawAll)();
+  // 깊은 풀이(모둠결 2.3, 결 3.6 바탕): 학생 본인만. 원자료(생년월일)로 계산하고 선생님 화면에는 탭도 없다
+  let deepRep = null, askBox = null, cur = 'all';
+  const askPanel = () => {
+    if (!askBox) askBox = AI.ask({
+      title: '내 상황 물어보기',
+      intro: '요즘 고민을 적으면 내 결을 바탕으로 Claude가 답해 줘요(선택, 이 기기에 Anthropic API 키가 있을 때만). 받은 답은 저장하지 않아요.',
+      examples: ['모둠 활동에서 자꾸 혼자 다 하게 돼요. 어떻게 나눌까요?', '시험 기간에 집중이 안 돼요. 나에게 맞는 공부법은?', '새 반 친구들과 가까워지고 싶어요. 어떻게 다가갈까요?', '진로를 고민 중이에요. 나는 어떤 쪽이 잘 맞을까요?'],
+      sendNote: '보내는 것: 질문, 이름, 점수, 사주 요약, 풀이 요약(깊은 풀이를 열었다면 그 요약 포함). 생년월일·응답 원본은 보내지 않아요.',
+      build: (q) => askRequest(card, rep, deepRep && deepRep.sections ? deepRep : null, q, { school: true }),
+      offHidden: true,
+      onLeave,
+    });
+    return askBox;
+  };
+  const drawDeep = async () => {
+    if (!deepRep) {
+      put(content, h('p', { class: 'muted center', text: '사주의 자리와 흐름을 읽는 중이에요…' }));
+      try {
+        const raw = await store.myRaw();
+        let full = null;
+        try { full = raw && raw.birth ? computeSaju(raw.birth) : null; } catch (e) { full = null; }
+        if (!full && raw && raw.sajuFull) full = raw.sajuFull;
+        const deep = full ? deepSaju(full) : null;
+        deepRep = deep ? deepReport(card, deep, { name: nim(card.nickname), school: true }) : { empty: true };
+      } catch (e) { console.warn('깊은 풀이 실패', e); deepRep = { error: true }; }
+      if (cur !== 'deep') return;
+    }
+    if (deepRep.error) { put(content, h('p', { class: 'callout-lite', text: '깊은 풀이를 열지 못했어요. 다시 들어와서 열어 주세요.' })); return; }
+    if (deepRep.empty || !(deepRep.sections || []).length) { put(content, h('p', { class: 'callout-lite', text: '깊은 풀이는 생년월일이 있어야 볼 수 있어요.' })); return; }
+    put(content, h('p', { class: 'fine', text: deepRep.intro }), cardsOf(deepRep.sections, opts), askPanel());
+  };
+  const draw = (v) => { cur = v; return ({ all: drawAll, deep: drawDeep, lens: drawLens, manual: drawManual }[v] || drawAll)(); };
   page('page-profile',
     h('section', { class: 'hero', style: accentStyle(card) },
       h('div', { class: 'hero-art', 'aria-hidden': 'true', svg: artFor(card, 900, 640, { animate: !reduceMotion() }) }),
@@ -475,7 +509,7 @@ function selfView(card, { back, backLabel, who = 'self', note, foot = null }) {
         hero.tags && hero.tags.length ? renderBlock({ type: 'tags', items: hero.tags }) : null))),
     h('div', { class: 'wrap body', style: accentStyle(card) },
       hero.intro ? h('p', { class: 'intro' }, rich(hero.intro)) : null,
-      tabs([{ id: 'all', label: '통합 결과' }, { id: 'lens', label: '렌즈별' }, { id: 'manual', label: '사용 설명서' }], 'all', draw, 'tabs tabs-main tabs-scroll'),
+      tabs([{ id: 'all', label: '통합 결과' }, who === 'self' ? { id: 'deep', label: '깊은 풀이' } : null, { id: 'lens', label: '렌즈별' }, { id: 'manual', label: '사용 설명서' }].filter(Boolean), 'all', draw, 'tabs tabs-main tabs-scroll'),
       content,
       foot,
       h('p', { class: 'fine after', text: note || (who === 'teacher' ? '선생님 화면에는 학생의 이름과 결과만 보여요. 생년월일과 문항 응답은 학생 본인만 볼 수 있어요.' : '사주와 이름 풀이는 재미로 읽는 해석이에요. 조를 짤 때는 검사 응답만 써요.') })));

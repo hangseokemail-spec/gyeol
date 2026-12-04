@@ -155,6 +155,24 @@ h1:focus, main:focus { outline: none; }
 .home-body { padding-top: 4px; }
 .home-desc { color: var(--ink-2); font-size: 15.5px; }
 .home-rooms:not(:empty) { margin: 28px 0 8px; }
+/* 오늘의 결 (3.6) */
+.today { margin: 22px 0 6px; padding: 18px 18px 14px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--paper) 82%, transparent); backdrop-filter: blur(2px); }
+.today-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.today-date { margin: 0; font-size: 14px; color: var(--ink-2); }
+.today-date strong { color: var(--ink); font-family: var(--serif); font-size: 15px; }
+.today-badge { flex: none; font-size: 13px; padding: 3px 10px; border-radius: 999px; background: var(--paper-2); color: var(--ink-2); }
+.today-rise .today-badge { background: color-mix(in srgb, var(--wood) 20%, var(--paper)); color: var(--ink); }
+.today-save .today-badge { background: color-mix(in srgb, var(--water) 16%, var(--paper)); color: var(--ink); }
+.today-theme { margin: 10px 0 6px; font-family: var(--serif); font-size: 22px; line-height: 1.35; word-break: keep-all; }
+.today-line { margin: 0 0 6px; color: var(--ink-2); line-height: 1.7; word-break: keep-all; }
+.today-rows { margin: 12px 0 4px; display: grid; gap: 8px; }
+.today-row { display: grid; grid-template-columns: 5.2em 1fr; gap: 10px; font-size: 15px; line-height: 1.6; padding-top: 8px; border-top: 1px dashed var(--line); word-break: keep-all; }
+.today-k { color: var(--ink-3); font-size: 13px; padding-top: 2px; }
+.today-next { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0 2px; }
+.today-nx { padding: 10px 12px; border-radius: 10px; background: var(--paper-2); display: grid; gap: 2px; }
+.today-nx-d { font-size: 12px; color: var(--ink-3); }
+.today-nx-t { font-size: 14px; line-height: 1.45; word-break: keep-all; }
+.today .fine { margin: 10px 0 0; }
 .room-list { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .room-list a { display: inline-block; padding: 8px 14px; border-radius: 999px; background: var(--paper-2); text-decoration: none; font-size: 15px; }
 .samples { margin: 44px 0 0; }

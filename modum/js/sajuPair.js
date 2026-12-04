@@ -129,5 +129,24 @@ export function sajuPairSnippets(sA, sB, names, opt) {
 export function sajuPairSections(sA, sB, names, opt) {
   if (!sA || !sB) return null;
   const c = sajuCompat(sA, sB);
-  return fillDeep(buildPairSections(sA, sB, c, resolverOf(sA, sB, opt)), normNames(names));
+  const secs = buildPairSections(sA, sB, c, resolverOf(sA, sB, opt));
+  const yb = yongsinBlock(sA, sB);
+  if (yb && Array.isArray(secs) && secs[0] && Array.isArray(secs[0].blocks)) secs[0].blocks.push(yb);
+  return fillDeep(secs, normNames(names));
+}
+
+// 결 3.6: 공개 카드의 용신 오행으로 '서로 힘이 되는 기운'을 본다(예전 카드는 용신이 없어 건너뜀)
+const EL_NAME = { 목: '나무 기운', 화: '불 기운', 토: '흙 기운', 금: '쇠 기운', 수: '물 기운' };
+function yongsinBlock(sA, sB) {
+  const yA = sA.yongsin, yB = sB.yongsin;
+  if (!yA || !yB || !yA.element || !yB.element) return null;
+  const aGetsB = yA.element === sB.dayElement, bGetsA = yB.element === sA.dayElement;
+  const items = [];
+  if (aGetsB && bGetsA) items.push({ title: '서로를 살리는 사이', text: `{A}에게 필요한 ${EL_NAME[yA.element]}을 {B이} 타고났고, {B}에게 필요한 ${EL_NAME[yB.element]}을 {A이} 타고났어요. 곁에 있는 것만으로 서로 힘이 나기 쉬운 드문 짝이에요.` });
+  else if (aGetsB) items.push({ title: '{B이} {A}에게 힘이 돼요', text: `{A을} 살리는 기운은 ${EL_NAME[yA.element]}인데, {B이} 바로 그 기운을 타고났어요. 지칠 때 {B과} 시간을 보내면 {A}의 기운이 돌아오기 쉬워요.` });
+  else if (bGetsA) items.push({ title: '{A이} {B}에게 힘이 돼요', text: `{B을} 살리는 기운은 ${EL_NAME[yB.element]}인데, {A이} 바로 그 기운을 타고났어요. {A이} 곁에 있으면 {B}의 일이 한결 순해지기 쉬워요.` });
+  if (yA.burden === sB.dayElement && !aGetsB) items.push({ title: '{A}에게는 살짝 버거운 기운', text: `{B}의 타고난 기운이 {A}에게는 조금 무겁게 느껴질 수 있어요. 함께하는 시간 사이에 {A이} 혼자 쉬어 갈 틈을 두면 오래 편해요.` });
+  if (yB.burden === sA.dayElement && !bGetsA) items.push({ title: '{B}에게는 살짝 버거운 기운', text: `{A}의 타고난 기운이 {B}에게는 조금 무겁게 느껴질 수 있어요. {A이} 속도를 한 번 늦춰 주면 {B이} 훨씬 편해해요.` });
+  if (!items.length) return null;
+  return { type: 'list', style: items.some((x) => x.title.includes('버거운')) && items.length === 1 ? 'tip' : 'good', items };
 }

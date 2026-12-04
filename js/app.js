@@ -11,13 +11,16 @@ import { cardFromRaw, needsRebuild } from './rebuild.js';
 import { gyeolName, selfReport } from './reportSelf.js';
 import { MODES, pairSummary, pairReport } from './reportPair.js';
 import { yearPreview } from './preview2027.js';
+import { deepSaju } from './sajuDeep.js';
+import { deepReport } from './reportDeep.js';
+import { dailyReading } from './daily.js';
 import { groupReport } from './reportGroup.js';
 import { h, rich, renderSections, renderBlock, renderCards, compactSection, autoSummary } from './render.js';
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
 import { saveCardImage, savePairImage } from './shareImage.js';
 import { josa, hashStr } from './util/text.js';
 import { createAI } from './ai.js';
-import { selfRequest, pairRequest } from './aiPrompts.js';
+import { selfRequest, pairRequest, askRequest } from './aiPrompts.js';
 
 const $app = document.getElementById('app');
 // AI 풀이(선택): 키는 이 기기 브라우저에만. 켜는 곳은 '내 정보'
@@ -322,6 +325,29 @@ const SAMPLES = [
   { nickname: '견본3', createdAt: 'c', dims: { energy: 88, emotion: 45, warmth: 85, order: 30, openness: 60, distance: 12 }, saju: { dayElement: '화' }, caption: '다정하고 바짝 붙는 결' },
 ];
 
+/** 오늘의 결(결 3.6): 그날 일진 × 내 사주. 내 결이 있고 생년월일을 넣은 사람만 */
+function todayBox(prof, pid) {
+  let R = null;
+  try { R = dailyReading(prof.card, { id: pid, name: nim(prof.nickname) }); } catch (e) { console.warn('오늘의 결 실패', e); }
+  if (!R) return null;
+  const row = (label, text) => h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: label }), h('span', { class: 'today-v' }, rich(text)));
+  return h('section', { class: `today today-${R.tone}`, 'aria-label': '오늘의 결' },
+    h('div', { class: 'today-head' },
+      h('p', { class: 'today-date' }, h('strong', { text: '오늘의 결' }), ` · ${R.m}월 ${R.d}일 ${R.ko}`),
+      h('span', { class: 'today-badge', text: R.toneLabel })),
+    h('h2', { class: 'today-theme', text: R.theme }),
+    ...R.lines.map((t) => h('p', { class: 'today-line' }, rich(t))),
+    h('div', { class: 'today-rows' },
+      row('잘 맞는 일', R.good),
+      row('조심할 것', R.care),
+      row('작은 실천', R.act),
+      row('오늘의 색', `${R.color} — 소품 하나로 슬쩍 들여 보세요.`)),
+    R.next.length ? h('div', { class: 'today-next' }, R.next.map((x, i) => h('div', { class: `today-nx today-${x.tone}` },
+      h('span', { class: 'today-nx-d', text: `${i === 0 ? '내일' : '모레'} · ${x.ko}` }),
+      h('span', { class: 'today-nx-t', text: `${x.toneLabel} · ${x.theme}` })))) : null,
+    h('p', { class: 'fine', text: R.note }));
+}
+
 async function viewHome(ctx) {
   document.title = '결 | 나의 결, 우리의 결';
   const m = store.me();
@@ -347,6 +373,7 @@ async function viewHome(ctx) {
         mine ? h('p', { class: 'home-hello' }, `${josa(nim(mine.nickname), '은')} `, h('strong', { text: nameOf(mine.card).full }), `${josa(nameOf(mine.card).full, '이에요').slice(nameOf(mine.card).full.length)}.`) : null)),
     h('div', { class: 'wrap home-body' },
       legacyBanner(),
+      mine ? todayBox(mine, m.id) : null,
       h('div', { class: 'btn-col' }, actions),
       h('p', { class: 'home-desc', text: `성격검사, 16유형 성향, 사주를 한 번에 읽어서 나만의 결 무늬와 이름을 지어 드려요. ${ITEMS.length}문항, 7분쯤 걸려요. 아는 사람들끼리 모이면 서로의 결이 어떻게 엮이는지도 보여요.` }),
       roomsBox,
@@ -1100,8 +1127,8 @@ async function viewProfile(ctx, id) {
 
   const content = h('div', { class: 'report-wrap' });
   const lenses = (rep.lenses || []).filter(Boolean);
-  const VIEWS = ['all', 'lens', 'manual', 'y2027'];
-  const view = VIEWS.includes(ctx.query.get('view')) ? ctx.query.get('view') : 'all';
+  const VIEWS = ['all', 'deep', 'lens', 'manual', 'y2027'];
+  const view = VIEWS.includes(ctx.query.get('view')) && (ctx.query.get('view') !== 'deep' || mine) ? ctx.query.get('view') : 'all';
   const secs = (rep.sections || []).filter(Boolean);
   const pick = (id) => secs.find((x) => x.id === id);
   const manual = rep.manual || pick('manual');
@@ -1123,6 +1150,20 @@ async function viewProfile(ctx, id) {
     });
     return aiBox;
   };
+  // 내 상황 물어보기(결 3.6): 내 결에서만. 깊은 풀이를 열어 봤으면 그 요약도 함께 보낸다
+  let askBox = null;
+  const askPanel = () => {
+    if (!mine) return null;
+    if (!askBox) askBox = AI.ask({
+      title: '내 상황 물어보기',
+      intro: '지금 고민을 적으면 내 결(성격·성향·사주 풀이)을 바탕으로 Claude가 답해 줘요(선택, 내 Anthropic API 키 필요). 받은 답은 저장하지 않아요.',
+      examples: ['요즘 일이 손에 안 잡혀요. 어떻게 다시 힘을 낼까요?', '이직을 고민 중이에요. 나에게 맞는 일터는 어떤 곳일까요?', '가까운 사람과 자꾸 부딪혀요. 내가 먼저 바꿀 수 있는 건?', '새로 배우고 싶은 게 있는데, 어떻게 시작하면 오래 갈까요?'],
+      sendNote: '보내는 것: 질문, 이름, 점수, 16유형 성향 코드, 사주 요약, 풀이 요약(깊은 풀이를 열었다면 그 요약 포함). 생년월일·응답 원본은 보내지 않아요.',
+      build: (q) => askRequest(card, rep, deepCache && deepCache.sections ? deepCache : null, q),
+      onLeave,
+    });
+    return askBox;
+  };
   const drawAll = () => {
     const six = SIX.map(pick).filter(Boolean);
     const synth = pick('synthesis') || pick('mirrors');
@@ -1133,7 +1174,8 @@ async function viewProfile(ctx, id) {
       six.length ? cardsOf(six, detailOpts) : null,
       synth ? renderSections([synth]) : null,
       rest.length ? cardsOf(rest, detailOpts) : null,
-      aiPanel());
+      aiPanel(),
+      askPanel());
   };
   const drawYear = () => {
     let Y = null;
@@ -1167,7 +1209,34 @@ async function viewProfile(ctx, id) {
       h('p', { class: 'block-sub', text: '같은 사람을 네 가지 렌즈로 따로 봐요. 카드를 누르면 그 렌즈의 이야기만 모아서 열려요.' }),
       renderCards(pseudo, (x) => openDetail(x.__full, detailOpts), { moreLabel: '이 렌즈로 보기' }));
   };
-  const drawView = (v) => ({ all: drawAll, y2027: drawYear, manual: drawManual, lens: drawLens }[v] || drawAll)();
+  // 깊은 풀이(결 3.6): 원자료(생년월일)로 계산하므로 본인만. 남에게는 탭도 보이지 않는다.
+  let deepCache = null;
+  const drawDeep = async () => {
+    if (!mine) { drawAll(); return; }
+    if (!deepCache) {
+      put(content, h('p', { class: 'muted center', text: '사주의 자리와 흐름을 읽는 중이에요…' }));
+      try {
+        const raw = await store.getRaw();
+        let full = null;
+        try { full = raw && raw.birth ? computeSaju(raw.birth) : null; } catch (e) { full = null; }
+        if (!full && raw && raw.sajuFull) full = raw.sajuFull;
+        const deep = full ? deepSaju(full) : null;
+        deepCache = deep ? deepReport(card, deep, { name: nim(card.nickname || prof.nickname) }) : { empty: true };
+      } catch (e) {
+        console.warn('깊은 풀이 실패', e);
+        deepCache = { error: true };
+      }
+      if (!ctx.alive() || cur !== 'deep') return;
+    }
+    if (deepCache.error) { put(content, h('p', { class: 'callout-lite', text: '깊은 풀이를 열지 못했어요. 로그인이 풀렸다면 불러오기로 다시 들어와 주세요.' })); return; }
+    if (deepCache.empty || !(deepCache.sections || []).length) { put(content, h('p', { class: 'callout-lite', text: '깊은 풀이는 생년월일이 있어야 볼 수 있어요.' })); return; }
+    put(content,
+      h('p', { class: 'privacy' }, h('span', { class: 'lock', 'aria-hidden': 'true' }), deepCache.intro),
+      cardsOf(deepCache.sections, detailOpts),
+      askPanel());
+  };
+  let cur = view;
+  const drawView = (v) => { cur = v; return ({ all: drawAll, deep: drawDeep, y2027: drawYear, manual: drawManual, lens: drawLens }[v] || drawAll)(); };
 
   const who = nim(card.nickname || prof.nickname);
   page('page-profile',
@@ -1182,7 +1251,7 @@ async function viewProfile(ctx, id) {
           actions))),
     h('div', { class: 'wrap body', style: accentStyle(card) },
       hero.intro ? h('p', { class: 'intro' }, rich(hero.intro)) : null,
-      tabs([{ id: 'all', label: '통합 결과' }, { id: 'lens', label: '렌즈별' }, { id: 'manual', label: '사용 설명서' }, { id: 'y2027', label: '2027 미리보기' }], view, (v) => {
+      tabs([{ id: 'all', label: '통합 결과' }, mine ? { id: 'deep', label: '깊은 풀이' } : null, { id: 'lens', label: '렌즈별' }, { id: 'manual', label: '사용 설명서' }, { id: 'y2027', label: '2027 미리보기' }].filter(Boolean), view, (v) => {
         replaceQuery(v === 'all' ? {} : { view: v });
         drawView(v);
       }, 'tabs tabs-main tabs-scroll'),

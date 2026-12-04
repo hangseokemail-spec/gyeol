@@ -155,3 +155,36 @@ ${secs.slice(0, 8).map((s) => `- ${s.title}: ${digest(s, 300)}`).join('\n')}
 (구체적인 약속 세 가지를 "- "로)`;
   return { system, prompt, maxTokens: L.tokens };
 }
+
+/** 깊은 풀이(본인만) → 자료 줄. 문장으로 이미 풀린 요약만 보낸다(간지·생년월일 없음) */
+export function deepFacts(deepRep, max = 1600) {
+  if (!deepRep || !(deepRep.sections || []).length) return '';
+  return cut(deepRep.sections.map((s) => `- ${s.title}: ${digest(s, 360)}`).join('\n'), max);
+}
+
+/** 내 상황 물어보기(결 3.6) — 내 결을 바탕으로 지금 고민에 답하기 */
+export function askRequest(card, rep, deepRep, question, { school = false } = {}) {
+  const name = `${clean(card.nickname) || '이 사람'} 님`;
+  const q = cut(question, 400);
+  const secs = ((rep && rep.sections) || []).filter(Boolean);
+  const six = ['work', 'learn', 'people', 'mood', 'body', 'future'].map((id) => secs.find((x) => x.id === id)).filter(Boolean);
+  const system = `당신은 웹앱 '결'의 상담 작가예요. '결'은 성격검사(5요인), 16유형 성향, 사주를 한데 읽어 한 사람의 결을 보여 줘요.
+지금은 ${name}이 자기 상황을 직접 물어요. 그 사람의 결(자료와 풀이)을 바탕으로, 이 질문에 꼭 맞는 답을 써요.
+${school ? '읽는 사람은 고등학생이에요. 학교생활(수업, 조별 활동, 친구, 시험, 진로) 장면으로 쓰고, 어른 생활 장면은 쓰지 않아요. 외모·성별 고정관념 표현 없이 섬세하게 써요.\n' : ''}${RULES_COMMON}
+- 첫 문단에서 질문에 바로 답해요. 그다음 "결로 보면" 왜 그런지(자료에서 근거 한두 개), 그리고 해 볼 것 두세 가지를 "- "로.
+- 자료에 없는 사실(나이·직업·가족·건강 상태)은 지어내지 않아요. 상황이 애매하면 두 경우로 나눠 답해요.
+- 사주는 재미로 읽는 해석이에요. 결정을 대신하지 말고, 고를 수 있게 돕는 말로 써요. 운명처럼 단정하거나 겁주는 말은 쓰지 않아요.
+- 건강·법·돈 문제는 일반적인 이야기까지만 하고, 중요한 결정은 의사·전문가와 상의하라고 한 줄 덧붙여요.
+- 질문에 많이 힘들거나 스스로를 해치고 싶은 마음이 보이면, 사주 풀이는 하지 말고 따뜻하게 마음을 받아 준 뒤 믿을 만한 사람이나 상담 전화(자살예방상담전화 109${school ? ', 청소년상담 1388' : ''})에 이야기해 보라고 권해요.
+- 분량: 400~900자.`;
+  const prompt = `${name}의 질문: "${q}"
+
+[${name}의 자료]
+${cardFacts(card)}
+
+[앱이 보여 준 풀이 요약]
+${six.map((s) => `- ${s.title}: ${digest(s, 260)}`).join('\n')}
+${deepRep ? `\n[깊은 풀이 요약(본인만 보는 사주 해석)]\n${deepFacts(deepRep)}` : ''}`;
+  return { system, prompt, maxTokens: 1800 };
+}
+
