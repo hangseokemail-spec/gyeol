@@ -36,6 +36,8 @@
     --line-strong: rgba(236, 229, 214, 0.3);
     --danger: #F08A70;
     --accent: var(--el-light);
+    /* 3.7: 사람별 색이 없는 화면(모임 등)에서도 어두운 바탕에 맞는 연한 강조색 — 예전엔 밝은 베이지가 그대로 남아 태그·카드가 안 읽혔음 */
+    --el-soft: #483F30;
     --paper-img: url("../img/hanji-dark.jpg");
     color-scheme: dark;
   }
