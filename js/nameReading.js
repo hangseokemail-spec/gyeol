@@ -4,8 +4,8 @@
 import { hashStr, josa } from './util/text.js';
 import { nameSound, elemRel } from './nameSound.js';
 
-const CHO = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
-const CHO_ELEM = {
+export const CHO = ['ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+export const CHO_ELEM = {
   ㄱ: '목', ㅋ: '목', ㄲ: '목',
   ㄴ: '화', ㄷ: '화', ㄹ: '화', ㅌ: '화', ㄸ: '화',
   ㅇ: '토', ㅎ: '토',

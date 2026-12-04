@@ -15,6 +15,11 @@ import { yearPreview } from './preview2027.js';
 import { deepSaju } from './sajuDeep.js';
 import { deepReport } from './reportDeep.js';
 import { dailyReading } from './daily.js';
+import { buildCtx, seoulYmd, addDays } from './fortune.js';
+import { readDay, readWeek, readMonth, peekDay } from './futureDay.js';
+import { year2027 } from './year2027.js';
+import { ASK as T_ASK, ASK_INTRO as T_ASK_INTRO, HOUR_NOTE as T_HOUR_NOTE } from './copy/futureText.js';
+import { GAN as S_GAN, ZHI as S_ZHI } from './saju.js';
 import { groupReport } from './reportGroup.js';
 import { h, rich, renderSections, renderBlock, renderCards, compactSection, autoSummary } from './render.js';
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
@@ -34,6 +39,7 @@ const PREFILL_KEY = 'gyeol.loginPrefill';
 const MADE_KEY = 'gyeol.madeRooms'; // 이 기기에서 만든 모임 [{id, name, at}] (아직 참여 전이어도 내 정보에서 찾게)
 /** 사람 이름 + 님 */
 const nim = (n) => `${String(n || '').trim()} 님`;
+const GAN_KO = (gz) => (S_GAN[gz[0]] ? S_GAN[gz[0]].ko : '') + (S_ZHI[gz[1]] ? S_ZHI[gz[1]].ko : '');
 const pad2 = (n) => String(n).padStart(2, '0');
 /** 생년월일 → 불러오기용 열쇠 'YYYY-MM-DD' (양력·음력 구분 없이 입력한 그대로) */
 const birthKeyOf = (b) => (b && b.year && b.month && b.day ? `${b.year}-${pad2(b.month)}-${pad2(b.day)}` : '');
@@ -160,6 +166,7 @@ function setNav() {
   if (id !== navWho) { navWho = id; if (typeof AI.refresh === 'function') AI.refresh(); } // 로그인한 사람이 바뀌면 AI 상태(운영자 여부)도 다시
   put($nav, 
     m ? h('a', { href: `#/p/${m.id}`, class: 'nav-link', text: '내 결' }) : h('a', { href: '#/start', class: 'nav-link', text: '검사하기' }),
+    m ? h('a', { href: '#/future', class: 'nav-link', text: '미래 엿보기' }) : null,
     m ? h('a', { href: '#/me', class: 'nav-link', text: '내 정보' }) : h('a', { href: '#/login', class: 'nav-link', text: '불러오기' }),
     m && typeof AI.isOwner === 'function' && AI.isOwner() ? h('button', { type: 'button', class: 'nav-link nav-gear', 'aria-label': 'AI 풀이 설정(운영자)', title: 'AI 풀이 설정', text: '⚙️', onclick: () => AI.openSettings() }) : null);
 }
@@ -305,6 +312,7 @@ async function route() {
     else if (a === 'start') await viewStart(ctx);
     else if (a === 'p' && b) await viewProfile(ctx, b);
     else if (a === 'pair' && b && c) await viewPair(ctx, b, c);
+    else if (a === 'future') await viewFuture(ctx, b);
     else if (a === 'me' && b === 'raw') await viewRaw(ctx);
     else if (a === 'me' || a === 'key') await viewMe(ctx);
     else if (a === 'login') await viewLogin(ctx);
@@ -351,7 +359,39 @@ function todayBox(prof, pid) {
     R.next.length ? h('div', { class: 'today-next' }, R.next.map((x, i) => h('div', { class: `today-nx today-${x.tone}` },
       h('span', { class: 'today-nx-d', text: `${i === 0 ? '내일' : '모레'} · ${x.ko}` }),
       h('span', { class: 'today-nx-t', text: `${x.toneLabel} · ${x.theme}` })))) : null,
+    h('div', { class: 'btn-row' }, linkBtn('오늘 자세히 · 시간표', '#/future/today', 'btn-line btn-sm'), linkBtn('2027년 총평', '#/future/y2027', 'btn-text small')),
     h('p', { class: 'fine', text: R.note }));
+}
+
+/** 오늘의 결(결 3.8): 원자료가 있으면 미래 엿보기와 같은 엔진으로 — 첫 화면과 미래 엿보기의 오늘이 같게 */
+function todayBoxFull(prof, pid, raw) {
+  let full = null;
+  try { full = raw && raw.birth ? computeSaju(raw.birth) : (raw && raw.sajuFull) || null; } catch { full = (raw && raw.sajuFull) || null; }
+  if (!full) return null;
+  const fx = buildCtx({ card: prof.card, full, name: nim(prof.nickname), id: pid });
+  if (!fx) return null;
+  fx.ans = (raw.future && raw.future.answers) || null;
+  const t = seoulYmd();
+  const D = readDay(fx, t, { isToday: true });
+  const nx = [1, 2].map((i) => peekDay(fx, addDays(t, i)));
+  const row = (label, text) => h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: label }), h('span', { class: 'today-v' }, rich(text)));
+  const bestH = D.hours.filter((x) => x.best).map((x) => `${x.ko}(${x.from}~${x.to}) ${x.label}`).join(', ');
+  return h('section', { class: `today today-${D.tone}`, 'aria-label': '오늘의 결' },
+    h('div', { class: 'today-head' },
+      h('p', { class: 'today-date' }, h('strong', { text: '오늘의 결' }), ` · ${D.m}월 ${D.d}일 ${D.ko}`),
+      h('span', { class: 'today-badge', text: D.toneLabel })),
+    h('h2', { class: 'today-theme', text: D.theme }),
+    h('p', { class: 'today-line' }, rich(D.summary[0])),
+    h('div', { class: 'today-rows' },
+      row('좋은 점', D.good[0]),
+      row('조심할 점', D.care[0]),
+      bestH ? row('좋은 시간', bestH) : null,
+      row('작은 실천', D.act)),
+    h('div', { class: 'today-next' }, nx.map((x, i) => h('div', { class: `today-nx today-${x.tone}` },
+      h('span', { class: 'today-nx-d', text: `${i === 0 ? '내일' : '모레'} · ${x.ko}일` }),
+      h('span', { class: 'today-nx-t', text: `${x.toneLabel} · ${x.theme}` })))),
+    h('div', { class: 'btn-row' }, linkBtn('오늘 자세히 · 시간표', '#/future/today', 'btn-line btn-sm'), linkBtn('2027년 총평', '#/future/y2027', 'btn-line btn-sm')),
+    h('p', { class: 'fine', text: '그날의 일진을 내 사주 네 기둥과 맞춰 본 재미로 읽는 풀이예요.' }));
 }
 
 async function viewHome(ctx) {
@@ -366,6 +406,7 @@ async function viewHome(ctx) {
   const heroArt = h('div', { class: 'home-art', 'aria-hidden': 'true', svg: drawGyeol(heroCard, { width: 900, height: 620, dark: isDark(), animate: !reduceMotion(), element: mine ? nameOf(mine.card).element || undefined : undefined }) });
 
   const roomsBox = h('div', { class: 'home-rooms' });
+  let todaySlot = null;
   const actions = mine
     ? [linkBtn('내 결 보기', `#/p/${m.id}`), linkBtn('우리 모임 만들기', '#/new-room', 'btn-line')]
     : [linkBtn('내 결 알아보기', '#/start'), linkBtn('이미 해 봤어요 · 불러오기', '#/login', 'btn-line'), linkBtn('우리 모임 만들기', '#/new-room', 'btn-line')];
@@ -379,7 +420,7 @@ async function viewHome(ctx) {
         mine ? h('p', { class: 'home-hello' }, `${josa(nim(mine.nickname), '은')} `, h('strong', { text: nameOf(mine.card).full }), `${josa(nameOf(mine.card).full, '이에요').slice(nameOf(mine.card).full.length)}.`) : null)),
     h('div', { class: 'wrap home-body' },
       legacyBanner(),
-      mine ? todayBox(mine, m.id) : null,
+      mine ? (todaySlot = h('div', { class: 'today-slot' }, todayBox(mine, m.id))) : null,
       h('div', { class: 'btn-col' }, actions),
       h('p', { class: 'home-desc', text: `성격검사, 16유형 성향, 사주를 한 번에 읽어서 나만의 결 무늬와 이름을 지어 드려요. ${ITEMS.length}문항, 7분쯤 걸려요. 아는 사람들끼리 모이면 서로의 결이 어떻게 엮이는지도 보여요.` }),
       roomsBox,
@@ -396,6 +437,13 @@ async function viewHome(ctx) {
         h('li', null, h('strong', { text: '원자료는 나만' }), h('span', { text: '응답과 생년월일은 비밀번호를 아는 나만 봐요. 남들에게는 이름과 결과만 보여요.' }))),
       h('p', { class: 'fine', text: '결은 재미로 읽는 자기 이해 놀이예요. 진단이나 상담을 대신하지 않아요.' })));
 
+  if (m && mine && todaySlot) {
+    store.getRaw().then((raw) => {
+      if (!ctx.alive() || !raw) return;
+      const box = todayBoxFull(mine, m.id, raw);
+      if (box) put(todaySlot, box);
+    }).catch(() => {});
+  }
   if (m) {
     store.myRooms().then((rooms) => {
       if (!ctx.alive() || !rooms.length) return;
@@ -404,6 +452,230 @@ async function viewHome(ctx) {
         h('ul', { class: 'room-list' }, rooms.map((r) => h('li', null, h('a', { href: `#/r/${r.id}`, text: r.name })))));
     }).catch(() => {});
   }
+}
+
+// ====================================================================== 미래 엿보기 (결 3.8, 본인만)
+const F_TABS = [{ id: 'today', label: '오늘' }, { id: 'week', label: '이번 주' }, { id: 'month', label: '이번 달' }, { id: 'y2027', label: '2027년' }];
+const ASK_LATER = 'gyeol.future.askLater';
+
+function dayDetail(D) {
+  const row = (label, text) => (text ? h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: label }), h('span', { class: 'today-v' }, rich(text))) : null);
+  const ul = (items, cls) => h('ul', { class: `b-list b-list-${cls}` }, items.filter(Boolean).map((t) => h('li', null, h('span', { class: 'li-text' }, rich(t)))));
+  return h('div', { class: `fday today-${D.tone}` },
+    h('div', { class: 'today-head' },
+      h('p', { class: 'today-date' }, h('strong', { text: D.label }), ` · ${D.ko} · ${D.god}의 날`),
+      h('span', { class: 'today-badge', text: D.toneLabel })),
+    h('h2', { class: 'today-theme', text: D.theme }),
+    ...D.summary.map((t) => h('p', { class: 'today-line' }, rich(t))),
+    D.life || D.focus.length ? h('div', { class: 'fday-me' },
+      D.life ? h('p', null, h('strong', { text: '내 생활에서는 ' }), rich(D.life)) : null,
+      ...D.focus.map((t) => h('p', null, rich(t)))) : null,
+    h('h3', { class: 'b-h3', text: '좋은 점' }), ul(D.good, 'good'),
+    h('h3', { class: 'b-h3', text: '조심할 점' }), ul(D.care, 'warn'),
+    h('h3', { class: 'b-h3', text: '이런 일이 생길 수 있어요' }),
+    h('ol', { class: 'fevents' }, D.events.map((e) => h('li', null,
+      e.tag ? h('span', { class: 'fev-tag', text: e.tag }) : null,
+      h('p', { class: 'fev-what' }, rich(e.what)),
+      h('p', { class: 'fev-how' }, h('strong', { text: '그럴 땐 ' }), rich(e.how))))),
+    D.stressTip ? h('aside', { class: 'b-callout b-callout-fun' }, h('p', null, rich(D.stressTip))) : null,
+    h('h3', { class: 'b-h3', text: '시간표' }),
+    h('div', { class: 'fhours', role: 'list' }, D.hours.map((x) => h('div', { role: 'listitem', class: `fhour fh-${x.tone}${x.best ? ' fh-best' : ''}${x.worst ? ' fh-worst' : ''}${x.now ? ' fh-now' : ''}` },
+      h('span', { class: 'fh-time', text: `${x.from}~${x.to}` }),
+      h('span', { class: 'fh-name', text: x.ko }),
+      h('span', { class: 'fh-label', text: x.label }),
+      h('span', { class: 'fh-mark', text: x.best ? '좋음' : x.worst ? '조심' : x.clash ? '부딪힘' : x.now ? '지금' : '' })))),
+    h('p', { class: 'fine', text: T_HOUR_NOTE }),
+    h('div', { class: 'today-rows' },
+      row('작은 실천', D.act),
+      row('도움 되는 것', `색은 ${D.color}, 숫자는 ${D.number}, 방향은 ${D.direction} — 나를 살리는 ${D.yEl} 기운의 것들이에요.`)));
+}
+
+async function viewFuture(ctx, tab) {
+  document.title = '미래 엿보기 | 결';
+  const m = store.me();
+  if (!m) { emptyState('내 결이 있어야 볼 수 있어요', '미래 엿보기는 내 사주와 성향으로 오늘과 2027년을 읽어요. 먼저 검사하거나 불러와 주세요.', [linkBtn('내 결 알아보기', '#/start'), linkBtn('불러오기', '#/login', 'btn-line')]); return; }
+  loading('오늘부터 2027년까지 펼치는 중');
+  let prof = null, raw = null;
+  try { [prof, raw] = await Promise.all([store.getProfile(m.id), store.getRaw()]); } catch (e) { console.warn(e); }
+  if (!ctx.alive()) return;
+  if (!prof) { emptyState('내 결을 찾지 못했어요', '로그인이 풀렸다면 불러오기로 다시 들어와 주세요.', [linkBtn('불러오기', '#/login')]); return; }
+  let full = null;
+  try { full = raw && raw.birth ? computeSaju(raw.birth) : null; } catch { full = null; }
+  if (!full && raw && raw.sajuFull) full = raw.sajuFull;
+  if (!full) { emptyState('생년월일이 있어야 볼 수 있어요', '미래 엿보기는 태어난 날의 기운으로 하루와 한 해를 읽어요. 내 원자료에 생년월일이 없어요.', [linkBtn('내 결로', `#/p/${m.id}`)]); return; }
+  const name = nim(prof.nickname);
+  const fx = buildCtx({ card: prof.card, full, name, id: m.id });
+  fx.ans = (raw && raw.future && raw.future.answers) || null;
+  if (!fx.hasTime) fx.noTime = true;
+  const today = seoulYmd();
+  const cur = F_TABS.some((t) => t.id === tab) ? tab : 'today';
+  const content = h('div', { class: 'future-body' });
+
+  // ── 맞춤 질문
+  const askBox = h('div', { class: 'fask-wrap' });
+  const drawAskEntry = () => {
+    if (fx.ans) {
+      put(askBox, h('p', { class: 'fask-done small muted' }, '맞춤 질문에 답해 둔 내용으로 읽고 있어요. ', h('button', { type: 'button', class: 'btn-text small', text: '내 답 보기·고치기', onclick: openAsk })));
+      return;
+    }
+    let later = false;
+    try { later = sessionStorage.getItem(ASK_LATER) === '1'; } catch { /* 무시 */ }
+    if (later) { put(askBox, h('p', { class: 'small muted' }, h('button', { type: 'button', class: 'btn-text small', text: '다섯 가지 맞춤 질문에 답하기', onclick: openAsk }))); return; }
+    put(askBox, h('section', { class: 'fask' },
+      h('h2', { class: 'fask-title', text: '더 내 얘기처럼 읽으려면' }),
+      h('p', { text: T_ASK_INTRO }),
+      h('div', { class: 'btn-row' },
+        btn('1분이면 돼요 · 답하기', openAsk, 'btn-ink btn-sm'),
+        btn('나중에', () => { try { sessionStorage.setItem(ASK_LATER, '1'); } catch { /* 무시 */ } drawAskEntry(); }, 'btn-line btn-sm'))));
+  };
+  function openAsk() {
+    const ans = { ...(fx.ans || {}) };
+    const err = h('p', { class: 'err', role: 'alert' });
+    const qs = T_ASK.map((q, qi) => {
+      const box = h('fieldset', { class: 'fq' }, h('legend', { class: 'fq-q', text: `${qi + 1}. ${q.q}` }));
+      if (q.type === 'text') {
+        const inp = h('input', { class: 'field', maxlength: String(q.max), placeholder: q.ph, value: ans[q.id] || '' });
+        inp.addEventListener('input', () => { ans[q.id] = inp.value.trim(); });
+        box.append(inp);
+        return box;
+      }
+      const opts = h('div', { class: 'fq-opts' });
+      const draw = () => put(opts, ...q.opts.map(([v, label]) => {
+        const on = q.type === 'multi' ? (ans[q.id] || []).includes(v) : ans[q.id] === v;
+        return h('button', { type: 'button', class: `fq-opt${on ? ' on' : ''}`, 'aria-pressed': String(on), text: label, onclick: () => {
+          if (q.type === 'multi') {
+            const cur = (ans[q.id] || []).slice();
+            const i = cur.indexOf(v);
+            if (i >= 0) cur.splice(i, 1); else { cur.push(v); while (cur.length > q.max) cur.shift(); }
+            ans[q.id] = cur;
+          } else ans[q.id] = v;
+          draw();
+        } });
+      }));
+      draw();
+      box.append(opts);
+      return box;
+    });
+    const save = btn('저장하고 다시 읽기', async () => {
+      if (!ans.life || !(ans.focus || []).length || !ans.love || !ans.stress) { err.textContent = '1~4번은 하나씩 골라 주세요. 5번은 비워 둬도 돼요.'; return; }
+      save.disabled = true; err.textContent = '';
+      try {
+        await store.patchRaw({ future: { v: 1, answers: { life: ans.life, focus: ans.focus, love: ans.love, stress: ans.stress, goal: String(ans.goal || '').slice(0, 60) }, savedAt: new Date().toISOString() } });
+        document.getElementById('sheet')?.remove();
+        toast('답을 저장했어요. 다음부터는 묻지 않아요');
+        route();
+      } catch (e) { err.textContent = e.message || '저장하지 못했어요. 잠시 뒤 다시 해 주세요.'; save.disabled = false; }
+    });
+    openSheet('맞춤 질문', h('div', { class: 'fask-sheet' }, h('h2', { class: 'block-title', text: '맞춤 질문 다섯 가지' }), h('p', { class: 'small muted', text: T_ASK_INTRO }), ...qs, err, h('div', { class: 'btn-col' }, save)));
+  }
+
+  // ── 오늘
+  const drawToday = () => {
+    const D = readDay(fx, today, { isToday: true });
+    put(content, dayDetail(D),
+      h('p', { class: 'fine', text: '오늘의 결은 그날의 일진을 내 사주 네 기둥과 맞춰 본 재미로 읽는 풀이예요.' }));
+  };
+  // ── 이번 주
+  const drawWeek = () => {
+    const W = readWeek(fx, today);
+    const detail = h('div', { class: 'fsel' });
+    const rows = h('div', { class: 'fweek' }, W.days.map((d) => h('button', { type: 'button', class: `fwk today-${d.tone}`, onclick: (e) => {
+      rows.querySelectorAll('.fwk').forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on');
+      put(detail, dayDetail(readDay(fx, d, { isToday: d.key === today.key })));
+      detail.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+    } },
+      h('span', { class: 'fwk-d', text: `${d.tag} ${d.m}/${d.d}` }),
+      h('span', { class: 'today-badge', text: d.toneLabel }),
+      h('span', { class: 'fwk-t', text: d.theme }),
+      d.link ? h('span', { class: 'fwk-l', text: `${({ day: '가까운 관계', month: '일', year: '집안', time: '계획', self: '나' })[d.link.pos] || ''} ${d.link.type}` }) : null)));
+    put(content,
+      h('p', { class: 'group-lead' }, rich(W.lead)),
+      h('ul', { class: 'b-list b-list-tip' }, W.plan.map((t) => h('li', null, h('span', { class: 'li-text' }, rich(t))))),
+      rows, h('p', { class: 'fine', text: '날짜를 누르면 그날의 자세한 풀이가 아래에 열려요.' }), detail);
+  };
+  // ── 이번 달(달 넘겨 보기)
+  let my = { y: today.y, m: today.m };
+  const drawMonth = () => {
+    const M = readMonth(fx, my.y, my.m);
+    const detail = h('div', { class: 'fsel' });
+    const cells = [];
+    for (let i = 0; i < M.first; i++) cells.push(h('span', { class: 'fcal-blank' }));
+    const bestSet = new Set(M.best.map((d) => d.d)), careSet = new Set(M.care.map((d) => d.d));
+    for (const d of M.days) {
+      cells.push(h('button', { type: 'button', class: `fcal-d today-${d.tone}${d.key === today.key ? ' is-today' : ''}${bestSet.has(d.d) ? ' is-best' : ''}${careSet.has(d.d) ? ' is-care' : ''}`, 'aria-label': `${d.m}월 ${d.d}일 ${d.toneLabel}`, onclick: (e) => {
+        content.querySelectorAll('.fcal-d').forEach((b) => b.classList.remove('on')); e.currentTarget.classList.add('on');
+        put(detail, dayDetail(readDay(fx, d, { isToday: d.key === today.key })));
+        detail.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' });
+      } }, h('span', { class: 'fcal-n', text: String(d.d) }), h('span', { class: 'fcal-g', text: d.ko }), h('span', { class: 'fcal-t', text: d.toneLabel === '쉬어 가기' ? '쉼' : d.toneLabel })));
+    }
+    const nav = (n) => { let { y, m: mm } = my; mm += n; if (mm < 1) { mm = 12; y--; } if (mm > 12) { mm = 1; y++; } my = { y, m: mm }; drawMonth(); };
+    const fmt = (arr) => arr.map((d) => `${d.d}일(${'일월화수목금토'[d.dow]})`).join(', ');
+    put(content,
+      h('div', { class: 'fcal-head' },
+        btn('‹', () => nav(-1), 'btn-line btn-sm', { 'aria-label': '이전 달' }),
+        h('h2', { class: 'block-title', text: `${M.y}년 ${M.m}월` }),
+        btn('›', () => nav(1), 'btn-line btn-sm', { 'aria-label': '다음 달' })),
+      ...M.parts.map((p) => h('div', { class: 'fmonth-part' },
+        h('p', { class: 'small muted', text: `${p.fromDay === 1 && M.parts.length > 1 ? `${M.m}월 ${p.toDay}일까지` : `${M.m}월 ${p.fromDay}일 ${p.jie}부터`} · ${GAN_KO(p.gz)}월(${p.gz}) · ${p.toneLabel}` }),
+        h('p', null, rich(p.text)),
+        p.stories.length ? h('ul', { class: 'b-list b-list-plain' }, p.stories.filter((s) => s.type !== '같은').map((s) => h('li', null, h('strong', { class: 'li-title', text: `${s.area} · ${s.head}` }), h('span', { class: 'li-text' }, rich(`${s.ex} ${s.how}`))))) : null,
+        p.personas[0] ? h('p', { class: 'small' }, rich(p.personas[0])) : null)),
+      h('div', { class: 'today-rows' },
+        M.best.length ? h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: '힘이 붙는 날' }), h('span', { class: 'today-v', text: fmt(M.best) })) : null,
+        M.care.length ? h('div', { class: 'today-row' }, h('span', { class: 'today-k', text: '아껴 쓸 날' }), h('span', { class: 'today-v', text: fmt(M.care) })) : null),
+      h('div', { class: 'fcal', role: 'grid' }, ...'일월화수목금토'.split('').map((w) => h('span', { class: 'fcal-w', text: w })), ...cells),
+      h('p', { class: 'fine', text: '색이 짙은 날이 순풍, 옅은 푸른 날이 쉬어 가기예요. ★는 이달 가장 좋은 날, !는 아껴 쓸 날. 날짜를 누르면 그날 풀이가 열려요.' }),
+      detail);
+  };
+  // ── 2027년
+  let yCache = null;
+  const drawYear = () => {
+    if (!yCache) yCache = year2027(fx);
+    const Y = yCache;
+    const monthEl = (x) => h('details', { class: `fmon today-${x.tone}` },
+      h('summary', null,
+        h('span', { class: 'fmon-m', text: `${x.m}월` }),
+        h('span', { class: 'today-badge', text: x.toneLabel }),
+        h('span', { class: 'fmon-t', text: x.theme }),
+        h('span', { class: 'fmon-tags' }, x.tags.map((t) => h('span', { class: `ftag ftag-${t.k}`, text: t.t })))),
+      h('div', { class: 'fmon-body' },
+        h('p', { class: 'small muted', text: `${x.from.m}월 ${x.from.d}일 ${x.jie}부터 · ${GAN_KO(x.gz)}월(${x.gz}) · ${x.god}의 달` }),
+        x.note ? h('p', { class: 'small' }, rich(x.note)) : null,
+        h('p', null, rich(x.para)),
+        ...x.yearMeet.map((t) => h('aside', { class: 'b-callout b-callout-info' }, h('p', null, rich(t)))),
+        x.stories.filter((s) => s.type !== '같은').length ? h('ul', { class: 'b-list b-list-plain' }, x.stories.filter((s) => s.type !== '같은').map((s) => h('li', null, h('strong', { class: 'li-title', text: `${s.area} · ${s.head}` }), h('span', { class: 'li-text' }, rich(`${s.ex} ${s.how}`))))) : null,
+        h('ul', { class: 'b-list b-list-good' }, x.good.map((t) => h('li', null, h('span', { class: 'li-text', text: t })))),
+        h('ul', { class: 'b-list b-list-warn' }, x.care.map((t) => h('li', null, h('span', { class: 'li-text', text: t })))),
+        h('p', null, h('strong', { text: '이달 해 볼 것 ' }), x.try),
+        ...x.focusLines.map((t) => h('p', { class: 'small' }, rich(t))),
+        x.persona ? h('p', { class: 'small' }, rich(x.persona)) : null));
+    put(content,
+      h('div', { class: 'year-head' },
+        h('h2', { class: 'block-title', text: Y.title })),
+      renderSections(Y.sections.slice(0, 2)),
+      h('section', { class: 'sec' },
+        h('header', { class: 'sec-head' }, h('h2', { class: 'sec-title' }, h('span', { class: 'sec-emoji', 'aria-hidden': 'true', text: '📅' }), h('span', { text: '달마다 흐름과 효과' })),
+          h('p', { class: 'sec-sub', text: '달을 누르면 그달의 이야기, 내 사주와 부딪히거나 맞물리는 자리, 해 볼 것이 열려요.' })),
+        h('div', { class: 'fmons' }, Y.months.map(monthEl))),
+      renderSections(Y.sections.slice(2)),
+      h('section', { class: 'sec fend' },
+        h('header', { class: 'sec-head' }, h('h2', { class: 'sec-title' }, h('span', { class: 'sec-emoji', 'aria-hidden': 'true', text: '🌅' }), h('span', { text: '2027년을 대하는 마음 — 한데 모은 결론' }))),
+        ...Y.end.map((t) => h('p', { class: 'b-p' }, rich(t)))),
+      h('details', { class: 'fbasis' }, h('summary', { text: '왜 이렇게 보나요 (계산 근거)' }), renderBlock({ type: 'kv', items: Y.basis })),
+      fx.noTime ? h('p', { class: 'fine', text: '태어난 시각을 몰라 시주는 빼고 읽었어요.' }) : null,
+      h('p', { class: 'fine', text: '2027년 풀이는 사주·성향·이름·내 답을 엮어 재미로 읽는 한 해 흐름이에요. 중요한 결정은 내 판단이 먼저예요.' }));
+  };
+
+  const draws = { today: drawToday, week: drawWeek, month: drawMonth, y2027: drawYear };
+  page('page-future',
+    h('div', { class: 'wrap' },
+      h('h1', { class: 'page-title', text: '미래 엿보기' }),
+      h('p', { class: 'muted', text: `${josa(name, '의')} 오늘, 이번 주, 이번 달, 그리고 2027년. 나만 볼 수 있어요.` }),
+      askBox,
+      tabs(F_TABS, cur, (v) => { history.replaceState(null, '', `#/future/${v}`); draws[v](); }),
+      content));
+  drawAskEntry();
+  draws[cur]();
 }
 
 // ====================================================================== 모임 만들기
@@ -1193,6 +1465,7 @@ async function viewProfile(ctx, id) {
         h('h2', { class: 'block-title' }, Y.emoji ? h('span', { class: 'sec-emoji', 'aria-hidden': 'true', text: Y.emoji }) : null, h('span', { text: Y.title || '2027년 미리보기' })),
         ys.lead ? h('p', { class: 'group-lead' }, rich(ys.lead)) : null,
         (ys.points || []).length ? h('div', { class: 'card-points' }, ys.points.map((t) => h('span', { class: 'card-pt', text: t }))) : null),
+      mine ? h('aside', { class: 'b-callout b-callout-fun' }, h('p', null, '달마다 흐름, 토정비결, 길게 풀어 쓴 결론까지 담은 2027년 총평은 ', h('a', { href: '#/future/y2027', text: '미래 엿보기' }), '에 있어요.')) : null,
       cardsOf(Y.sections, detailOpts));
   };
   const shareManual = () => shareLink(linkTo(`/m/${id}`), { title: `${nim(card.nickname || prof.nickname)} 사용 설명서 | 결`, text: `${nim(card.nickname || prof.nickname)} 사용 설명서예요. 이렇게 대해 주면 좋아요.` });

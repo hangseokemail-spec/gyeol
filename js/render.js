@@ -86,6 +86,8 @@ const BLOCKS = {
 
   p: (b) => h('p', { class: 'b-p' }, rich(b.text)),
 
+  h3: (b) => h('h3', { class: 'b-h3', text: b.text }),
+
   tags: (b) => h('ul', { class: 'b-tags', 'aria-label': '태그' },
     (b.items || []).filter(Boolean).map((t) => h('li', { class: 'tag', text: String(t).startsWith('#') ? String(t) : `#${t}` }))),
 

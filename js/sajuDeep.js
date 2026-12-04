@@ -209,7 +209,7 @@ export const yearGanZhi = (y) => YEAR_GAN[((y - 4) % 10 + 10) % 10] + YEAR_ZHI[(
 /** 오행 하나가 이 사주에 얼마나 반가운지(-1~1)
  *  용신 +1 · 억부로 돕는 묶음 +0.6 / 덜어 내는 묶음 -0.6(신약이면 인성·비겁이 돕고, 신강이면 식상·재성·관성이 도움)
  *  조후: 필요한 기운 +0.6, 그 반대 기운 -0.5 · 중화는 용신 외 점수를 반으로 */
-function elScore(el, y, dayEl) {
+export function elScore(el, y, dayEl) {
   if (el === y.element) return 1;
   const grp = elementGroup(dayEl, el);
   const weak = y.eokbu.lean === 'weak';
@@ -225,7 +225,7 @@ function elScore(el, y, dayEl) {
   if (el === y.burden) s = Math.min(s, -0.6);
   return s;
 }
-function flowTone(gan, zhi, y, dayEl) {
+export function flowTone(gan, zhi, y, dayEl) {
   const s = 0.4 * elScore(GAN[gan].element, y, dayEl) + 0.6 * elScore(ZHI[zhi].element, y, dayEl);
   return { score: Math.round(s * 100) / 100, tone: s >= 0.45 ? 'rise' : s <= -0.35 ? 'save' : 'build' };
 }

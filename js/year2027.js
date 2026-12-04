@@ -1,0 +1,300 @@
+// 2027년 총평 — 미래 엿보기(본인만) [결 3.8]
+// 원자료 사주(네 기둥·용신·대운) + 검사 점수 + 이름 + 맞춤 질문 답 → 한 해 풀이
+import { readGZ, monthGZ, seeder, tojeong, samjae, nameElements, JIEQI_KO, GAN, ZHI } from './fortune.js';
+import { zhiLinks, ganLinks } from './sajuDeep.js';
+import { linkStory } from './futureDay.js';
+import { fill, josa } from './util/text.js';
+import * as T from './copy/futureText.js';
+import * as YT from './copy/yearText.js';
+
+const YEAR = 2027, YGZ = '丁未';
+const ML = (m) => `${m}월`;
+const joinM = (ms) => ms.map((x) => `${x}월`).join('·');
+const P = (text) => ({ type: 'p', text });
+
+function monthsOf(ctx, one) {
+  const out = [];
+  const pUsed = {};
+  const a = ctx.ans || {};
+  for (let m = 1; m <= 12; m++) {
+    const mg = monthGZ({ y: YEAR, m, d: 15 });
+    const r = readGZ(ctx, mg.gz);
+    const stories = r.links.slice(0, 2).map((l) => linkStory(ctx, l, '이달에는', one)).filter(Boolean);
+    const S = T.SPAN[r.god];
+    const yearMeet = [YT.YEAR_MONTH[mg.gz[1]], YT.YEAR_MONTH[mg.gz[0]]].filter(Boolean);
+    const yongHit = [GAN[mg.gz[0]].element, ZHI[mg.gz[1]].element].includes(ctx.yong.element);
+    const tags = [];
+    for (const s of stories) {
+      if (s.type === '같은') continue;
+      const nice = ['육합', '반합', '천간합'].includes(s.type);
+      tags.push({ t: `${s.area} ${s.head.replace(/\(.+\)/, '').trim()}`, k: nice ? 'good' : 'warn' });
+    }
+    if (yongHit) tags.unshift({ t: '나를 살리는 기운', k: 'good' });
+    const focusLines = (a.focus || []).map((f) => T.FOCUS[f] && T.FOCUS[f][r.group]).filter(Boolean)
+      .map((t) => t.replace('날이에요', '달이에요').replace('오늘', '이달'));
+    const personas = [];
+    const types = new Set(r.links.map((l) => l.type));
+    for (const p of T.PERSONA) {
+      if (!ctx.flags[p.flag]) continue;
+      if ((p.gods || []).includes(r.god) || (p.links || []).some((t) => types.has(t)) || (p.tones || []).includes(r.tone)) {
+        personas.push({ flag: p.flag, t: fill(one(p.text, `mp${m}${p.flag}`), { N: ctx.N, W: '이달에는', S: '달' }) });
+      }
+    }
+    personas.sort((x, y) => (pUsed[x.flag] || 0) - (pUsed[y.flag] || 0));
+    const pz = personas.find((x) => (pUsed[x.flag] || 0) < 2);
+    if (pz) pUsed[pz.flag] = (pUsed[pz.flag] || 0) + 1;
+    out.push({
+      m, gz: mg.gz, ko: GAN[mg.gz[0]].ko + ZHI[mg.gz[1]].ko, from: mg.from, jie: JIEQI_KO[mg.fromName] || mg.fromName,
+      next: mg.next, tone: r.tone, toneLabel: T.TONE[r.tone].label, score: r.score + (yongHit ? 0.05 : 0), god: r.god, group: r.group,
+      zhiGod: r.zhiGod, theme: S.theme, tags: tags.slice(0, 3),
+      para: `${one(YT.MONTH_PARA[r.god], `mpara${m}`)} ${one(T.UNDER[r.zhiGroup], `mu${m}`)}`,
+      yearMeet, stories, good: S.good, care: S.care, try: S.try, persona: pz ? pz.t : '', focusLines,
+      note: m === 1 ? '사주의 해는 입춘(2월 4일)에 바뀌어요. 1월은 아직 2026년(병오년) 기운의 끝자락이라 2027년의 예고편으로 읽으세요.' : '',
+    });
+  }
+  return out;
+}
+
+function pickMonths(months, pred, n = 3, desc = true) {
+  return months.filter(pred).sort((a, b) => (desc ? b.score - a.score : a.score - b.score)).slice(0, n).map((x) => x.m).sort((a, b) => a - b);
+}
+
+function strengthText(ctx, B, lean) {
+  const t = lean === 'weak' ? B.weak : B.strong;
+  if (ctx.full.strength !== '중화') return t;
+  return t.replace(/^(이미 )?(힘|불)이 (넉넉한|여린|강한) 사주라/, (m0, a, b, c) => `사주 힘은 고른 편이지만 살짝 ${c === '여린' ? '여린' : '넉넉한'} 쪽이라`);
+}
+
+export function year2027(ctx) {
+  if (!ctx) return null;
+  const { one } = seeder(ctx, 'y2027');
+  const N = ctx.N;
+  const a = ctx.ans || {};
+  const B = YT.BY_DAY[ctx.dayGan];
+  const Y = readGZ(ctx, YGZ);
+  const lean = ctx.yong && ctx.yong.eokbu ? ctx.yong.eokbu.lean : (ctx.full.strength === '신약' ? 'weak' : 'strong');
+  const months = monthsOf(ctx, one);
+  const yStories = Y.links.slice(0, 3).map((l) => linkStory(ctx, l, '올해는', one)).filter(Boolean);
+
+  // 대운
+  const dws = ctx.deep.daewoons || [];
+  const dw = dws.find((d) => d.from <= YEAR && YEAR <= d.to);
+  const dwNext = dws.find((d) => d.from > YEAR);
+  let dwText = '';
+  if (dw) {
+    dwText = `${YEAR}년은 ${dw.ko} 대운(${dw.from}~${dw.to}년) 안에 있어요. ${fill(YT.DAEWOON[dw.tone], { N })}`;
+    if (dw.from === YEAR || dw.to === YEAR) dwText += ` ${YT.DAEWOON.change}`;
+    else if (dwNext && dwNext.from - YEAR <= 2) dwText += ` ${fill(YT.DAEWOON.soon, { Y: dwNext.from })}`;
+    const dl = [...zhiLinks(YGZ[1], dw.zhi), ...ganLinks(YGZ[0], dw.gan)].find((l) => ['육합', '천간합', '충', '천간충', '형', '원진'].includes(l.type));
+    if (dl) dwText += ['육합', '천간합'].includes(dl.type) ? ' 대운과 올해 기운이 서로 손을 잡는 사이라, 10년 흐름 안에서도 올해가 특히 매끄럽게 이어져요.' : ' 대운과 올해 기운이 서로 맞서는 사이라, 10년 흐름 안에서 올해는 방향을 한 번 점검하게 되는 해예요.';
+  } else if (ctx.gender == null) {
+    dwText = '성별을 고르지 않아 10년 흐름(대운)은 보지 않았어요.';
+  }
+
+  // 흐름 요약
+  const avg = (arr) => arr.reduce((s, x) => s + x.score, 0) / Math.max(1, arr.length);
+  const h1 = avg(months.slice(1, 7)), h2 = avg(months.slice(7));
+  const half = h2 - h1 >= 0.15 ? 'up' : h1 - h2 >= 0.15 ? 'down' : 'flat';
+  let best = pickMonths(months, (x) => x.tone === 'rise');
+  if (best.length < 2) best = pickMonths(months, (x) => x.tone !== 'save');
+  const hardOf = (x) => x.tone === 'save' || x.stories.some((s) => ['충', '천간충', '원진', '형'].includes(s.type) && ['day', 'self', 'month'].includes(s.pos));
+  const careM = pickMonths(months, hardOf, 3, false);
+
+  // 영역별 좋은 달
+  const isM = ctx.gender === 'M';
+  const loveStar = isM ? '재성' : ctx.gender === 'F' ? '관성' : null;
+  const loveGood = pickMonths(months, (x) => x.tone !== 'save' && ((loveStar && x.group === loveStar) || x.stories.some((s) => ['육합', '반합', '천간합'].includes(s.type) && (s.pos === 'day' || s.pos === 'self'))), 3);
+  const loveHard = pickMonths(months, (x) => x.stories.some((s) => ['충', '원진', '형'].includes(s.type) && s.pos === 'day'), 2, false);
+  const areaMonths = (groups) => pickMonths(months, (x) => groups.includes(x.group) && x.tone !== 'save', 3);
+  const workM = areaMonths(['관성', '식상', '인성']);
+  const moneyM = areaMonths(['재성', '식상']);
+  const moneyCare = pickMonths(months, (x) => x.group === '비겁' || (x.tone === 'save' && x.group === '재성'), 2, false);
+  const bodyCare = pickMonths(months, (x) => x.tone === 'save' || x.stories.some((s) => s.pos === 'day' && ['충', '형'].includes(s.type)), 3, false);
+
+  // ───── 섹션 ─────
+  const sections = [];
+  const coreTitle = B.title;
+
+  // 1) 한 해 총평
+  const core = B.core.map((t) => fill(t, { N }));
+  const stageT = Y.stage && YT.STAGE[Y.stage] ? fill(YT.STAGE[Y.stage], { N }) : '';
+  const toneT = {
+    rise: `{N}을 살리는 기운(${ctx.yong.element})과 견줘 보면 올해는 반가운 쪽이 더 많은 해예요. 같은 힘을 써도 결과가 잘 붙어요.`,
+    build: `{N}을 살리는 기운(${ctx.yong.element})과 견줘 보면 올해는 좋고 나쁨이 크게 기울지 않는 해예요. 어느 달에 힘을 쓰느냐가 결과를 가르니, 아래 달별 흐름이 특히 중요해요.`,
+    save: `{N}을 살리는 기운(${ctx.yong.element})과 견줘 보면 올해는 기운이 쉽게 새는 쪽이에요. 크게 벌이기보다 지키고 다지는 해로 잡으면 오히려 내년이 가벼워져요.`,
+  }[Y.tone];
+  const sj = samjae(YGZ[1], ctx.natal.year.zhi);
+  sections.push({
+    id: 'y-core', emoji: '🕯️', title: `한 해 총평 — ${coreTitle}`,
+    subtitle: `올해 들어오는 두 기운: ${B.pair} · 나에게는 ${T.TONE[Y.tone].label}`,
+    blocks: [
+      P(YT.YEAR_INTRO),
+      ...core.map(P),
+      P(`${fill(toneT, { N })} ${stageT}`),
+      P(strengthText(ctx, B, lean)),
+      ...(yStories.filter((s) => s.type !== '같은').length ? [
+        P(`올해 기운은 ${josa(N, '의')} 사주 기둥과 이런 관계를 맺어요.`),
+        { type: 'list', style: 'plain', items: yStories.filter((s) => s.type !== '같은').map((s) => ({ title: `${s.area} · ${s.head}`, text: `${s.ex} ${s.how}` })) },
+      ] : []),
+      ...(dwText ? [P(dwText)] : []),
+      ...(sj ? [{ type: 'callout', tone: 'info', text: YT.SAMJAE[sj] }] : []),
+    ],
+  });
+
+  // 2) 한눈에: 달별 흐름 요약
+  sections.push({
+    id: 'y-glance', emoji: '🗓️', title: '열두 달 한눈에',
+    blocks: [
+      P(YT.END.half[half]),
+      { type: 'kv', items: [
+        { k: '힘이 붙는 달', v: best.length ? `${joinM(best)} — 시작, 제안, 중요한 결정은 이때로` : '뚜렷한 순풍 달은 없어요. 대신 무난한 달에 꾸준히' },
+        { k: '아껴 쓸 달', v: careM.length ? `${joinM(careM)} — 큰 지출·큰 결정은 피하고 몸과 관계를 챙기기` : '크게 흔들리는 달은 없어요' },
+      ] },
+    ],
+  });
+
+  // 3) 영역별
+  const areas = [];
+  const love = YT.LOVE_YEAR[a.love];
+  const loveBits = [];
+  if (love) {
+    loveBits.push(love.open);
+    loveBits.push(loveGood.length ? fill(love.good, { GOOD: joinM(loveGood) }) : '특별히 몰리는 달 없이 고르게 흘러가요.');
+    if (loveHard.length) loveBits.push(fill(love.hard, { HARD: joinM(loveHard) }));
+  }
+  const dayStory = yStories.find((s) => s.pos === 'day');
+  areas.push({ key: 'career', title: '일·공부', emoji: '💼', text: [B.work, workM.length ? `일 쪽으로 힘이 실리는 달은 ${joinM(workM)}이에요. 발표, 지원, 평가처럼 결과가 드러나는 일은 이 달들에 맞춰 보세요.` : ''] });
+  areas.push({ key: 'money', title: '돈', emoji: '💰', text: [B.money, moneyM.length ? `돈 흐름이 좋은 달은 ${joinM(moneyM)}이에요.` : '', moneyCare.length ? `${joinM(moneyCare)}에는 나가는 돈이 커지기 쉬우니 큰 지출을 미뤄 두세요.` : ''] });
+  areas.push({ key: 'love', title: '사람·사랑', emoji: '🫶', text: [B.people, loveBits.join(' '), dayStory ? `${dayStory.base} ${dayStory.ex} ${dayStory.how}` : ''] });
+  const hp = [B.body];
+  const lack = ctx.full.lack || [], exc = ctx.full.excess || [];
+  for (const el of ['금', '수']) if (lack.includes(el)) hp.push(fill(YT.HEALTH.pressed[el], { N }));
+  for (const el of ['화', '토']) if (exc.includes(el)) hp.push(fill(YT.HEALTH.excess[el], { N }));
+  if (lack.includes('화')) hp.push(fill(YT.HEALTH.lackFire, { N }));
+  if (lack.includes('토')) hp.push(fill(YT.HEALTH.lackEarth, { N }));
+  if (bodyCare.length) hp.push(`몸을 특히 아껴 쓸 달은 ${joinM(bodyCare)}이에요. 이 달에는 운동 강도보다 잠과 식사를 먼저 챙기세요.`);
+  if (a.stress && T.STRESS[a.stress]) hp.push(fill(one(T.STRESS[a.stress], 'yst'), { N }).replace('오늘은 ', '힘든 달에는 ').replace('오늘 ', '그런 달에 '));
+  areas.push({ key: 'health', title: '몸과 마음', emoji: '🌿', text: hp, note: YT.HEALTH.note });
+  const yrStory = yStories.find((s) => s.pos === 'year');
+  const famM = areaMonths(['인성', '비겁']);
+  areas.push({ key: 'family', title: '가족·집안', emoji: '🏠', text: [yrStory ? `${yrStory.base} ${yrStory.ex} ${yrStory.how}` : '올해 기운이 집안 자리(년주)와 크게 부딪히지 않아요. 가족 일은 평소대로 흘러가요.', famM.length ? `가족과 함께 계획을 세우거나 부모님을 찾아뵙기 좋은 달은 ${joinM(famM)}이에요.` : ''] });
+  // 관심사 순서대로
+  const order = (a.focus || []).map((f) => (f === 'learn' ? 'career' : f === 'project' ? 'career' : f));
+  areas.sort((x, y) => {
+    const ix = order.indexOf(x.key), iy = order.indexOf(y.key);
+    return (ix < 0 ? 9 : ix) - (iy < 0 ? 9 : iy);
+  });
+  sections.push({
+    id: 'y-areas', emoji: '🧭', title: '영역별로 보는 2027',
+    subtitle: order.length ? '마음 쓰고 싶다고 고른 것부터 보여 드려요.' : null,
+    blocks: areas.flatMap((x) => [
+      { type: 'h3', text: `${x.emoji} ${x.title}` },
+      ...x.text.filter(Boolean).map((t) => P(t)),
+      ...(x.note ? [{ type: 'callout', tone: 'info', text: x.note }] : []),
+    ]),
+  });
+
+  // 4) 토정비결
+  const tj = tojeong(ctx.full, YEAR);
+  if (tj) {
+    const up = YT.TJ_UP[tj.upper];
+    sections.push({
+      id: 'y-tojeong', emoji: '📜', title: `토정비결 — ${tj.code}괘`,
+      subtitle: `상괘 ${tj.upper} · 중괘 ${tj.mid} · 하괘 ${tj.lower}`,
+      blocks: [
+        P(`${up.name}. ${up.text}`),
+        P(YT.TJ_MID[tj.mid]),
+        P(YT.TJ_LOW[tj.lower]),
+        { type: 'kv', items: [
+          { k: '상괘', v: `세는 나이 ${tj.age} + 태세수 ${tj.taese}(정미) → 8로 나눈 나머지 ${tj.upper}` },
+          { k: '중괘', v: `음력 생월 ${tj.lmonth}월의 2027년 월건 ${tj.mGZ} 수 + 그 달 ${tj.monthLen}일 → 6으로 나눈 나머지 ${tj.mid}` },
+          { k: '하괘', v: `2027년 음력 ${tj.lmonth}월 ${tj.lday}일(양력 ${tj.birthDay2027.m}월 ${tj.birthDay2027.d}일)의 일진 ${tj.dGZ} 수 + 생일 ${tj.lday} → 3으로 나눈 나머지 ${tj.lower}` },
+        ] },
+        { type: 'callout', tone: 'info', text: YT.TJ_NOTE },
+      ],
+    });
+  }
+
+  // 5) 성향·이름으로 보는 2027
+  const traitLines = Object.keys(YT.TRAIT).filter((f) => ctx.flags[f]).slice(0, 4).map((f) => fill(YT.TRAIT[f], { N }));
+  const ne = nameElements((ctx.card && ctx.card.nickname) || '');
+  const neSet = [...new Set(ne.map((x) => x.el))];
+  let nameT = '';
+  if (ne.length) {
+    if (neSet.includes(ctx.yong.element)) nameT = fill(YT.NAME.hasYong, { N, Y: ctx.yong.element });
+    else if (neSet.some((e) => e === '화' || e === '토')) nameT = fill(YT.NAME.hasYear, { N, E: neSet.filter((e) => e === '화' || e === '토').join('·') });
+    else nameT = fill(YT.NAME.none, { N, E: neSet.join('·') });
+    nameT = `이름 소리 ${ne.map((x) => `${x.ch}(${x.el})`).join(' ')} — ${nameT}`;
+  }
+  if (traitLines.length || nameT) {
+    sections.push({
+      id: 'y-me', emoji: '🪞', title: '내 성향과 이름으로 보는 2027',
+      blocks: [...traitLines.map(P), ...(nameT ? [P(nameT)] : [])],
+    });
+  }
+
+  // 6) 조심할 것 · 해 볼 것 (시기와 함께)
+  const doList = [], careList = [];
+  for (const m of best.slice(0, 3)) {
+    const x = months[m - 1];
+    doList.push({ title: `${m}월 · ${x.theme}`, text: `${x.try} ${x.good[0]}` });
+  }
+  for (const m of careM.slice(0, 3)) {
+    const x = months[m - 1];
+    const s = x.stories.find((st) => !['육합', '반합', '천간합', '같은'].includes(st.type));
+    careList.push({ title: `${m}월 · ${s ? `${s.area} ${s.head.replace(/\(.+\)/, '').trim()}` : '기운 아끼기'}`, text: s ? `${s.ex} ${s.how}` : `${x.care[0]} ${x.care[1]}` });
+  }
+  sections.push({
+    id: 'y-do', emoji: '✅', title: '해 볼 것과 조심할 것',
+    blocks: [
+      { type: 'h3', text: '해 볼 것' },
+      { type: 'list', style: 'good', items: doList.length ? doList : [{ title: '한 해 내내', text: T.SPAN[Y.god].try }] },
+      { type: 'h3', text: '조심할 것' },
+      { type: 'list', style: 'warn', items: careList.length ? careList : [{ title: '한 해 내내', text: T.SPAN[Y.god].care[0] }] },
+    ],
+  });
+
+  // 7) 결론 — 길게, 구체적으로
+  const end = [];
+  end.push(`${fill(one(YT.END.lead, 'end'), { N, TITLE: coreTitle })} ${fill(B.core[1], { N })}`);
+  const why = (m) => { const x = months[m - 1]; return `${m}월(${x.theme})`; };
+  const whyCare = (m) => { const x = months[m - 1]; const st = x.stories.find((q) => !['육합', '반합', '천간합', '같은'].includes(q.type)); return `${m}월(${st ? `${st.area} 쪽 ${st.head.replace(/\(.+\)/, '').trim()}` : '기운이 새는 달'})`; };
+  if (best.length || careM.length) end.push(`달마다 짚어 보면, ${best.length ? `${best.map(why).join(', ')}이 ${N}에게 문이 열리는 달이에요.` : ''} ${careM.length ? `한편 ${careM.map(whyCare).join(', ')}은 미리 알고 맞으면 훨씬 덜 흔들리는 달이에요.` : ''}`.replace(/\s+/g, ' ').trim());
+  end.push(`${best.length ? `${joinM(best)}에는 올해 꼭 해내고 싶은 일의 시작과 중요한 결정을 두세요. 같은 힘을 써도 결과가 잘 붙어요.` : ''} ${careM.length ? `${joinM(careM)}에는 큰 지출·이동·관계의 결론을 피하고, 이미 하던 일을 지키는 쪽으로 가세요.` : ''}`.replace(/\s+/g, ' ').trim());
+  end.push(`일과 돈의 결로 보면, ${B.work.split('. ')[0]}. ${B.money.split('. ')[0]}. 올해 ${N}에게 가장 크게 남는 것은 ${{ 비겁: '내 힘으로 해낸 경험과 함께한 사람', 식상: '내 손과 말로 만들어 낸 결과물', 재성: '꾸준히 쌓은 실속과 돈', 관성: '책임을 다해 얻은 자리와 신뢰', 인성: '배움과 자격, 그리고 나를 받쳐 줄 사람' }[Y.group]}이에요.`);
+  if (a.goal) {
+    const groups = { career: ['관성', '식상', '인성'], money: ['재성', '식상'], learn: ['인성', '관성'], project: ['식상', '비겁'], health: ['인성', '비겁'], love: [loveStar || '재성', '식상'], family: ['인성', '비겁'] }[(a.focus || [])[0]] || [Y.group];
+    const startM = pickMonths(months.filter((x) => x.m <= 6), (x) => x.tone !== 'save' && (groups.includes(x.group) || x.tone === 'rise'), 1)[0] || best[0] || 3;
+    const harvestM = pickMonths(months.filter((x) => x.m >= 8), (x) => x.tone !== 'save', 1)[0] || 11;
+    const hardM = careM.find((m) => m > startM && m < harvestM);
+    const goal = String(a.goal).trim().slice(0, 60);
+    end.push(`${fill(YT.END.goalLead, { N }).replace('"{GOAL}"이에요', `"${goal}"${josa(goal, '이에요').slice(goal.length)}`)} ${fill(hardM ? YT.END.goalPlan : YT.END.goalPlanNoHard, { START: ML(startM), HARD: hardM ? ML(hardM) : '', HARVEST: ML(harvestM) })}`);
+  }
+  const relBits = [];
+  if (love) relBits.push(`${love.open} ${loveGood.length ? `${joinM(loveGood)}이 가장 순해요` : '특별히 몰리는 달 없이 고르게 흘러가요'}${loveHard.length ? `. ${joinM(loveHard)}에는 말 한마디를 더 아끼세요` : ''}.`);
+  relBits.push(`${B.people.split('. ')[0].replace(/\.$/, '')}.`);
+  end.push(relBits.join(' ').replace(/\.\./g, '.'));
+  const bodyEnd = hp.slice(1).filter((t) => !t.includes('처방')).slice(0, 2);
+  if (bodyEnd.length) end.push(`몸으로 보면, ${B.body} ${bodyEnd.join(' ')}`);
+  if (tj) end.push(`토정비결로 뽑은 ${tj.code}괘도 결을 보태요. ${YT.TJ_UP[tj.upper].text} ${YT.TJ_LOW[tj.lower]}`);
+  const mind = [];
+  if (traitLines[0]) mind.push(traitLines[0]);
+  if (a.stress && T.STRESS[a.stress]) mind.push(`힘든 달에 꺼내 쓸 처방은 이미 {N}이 알고 있어요. ${{ alone: '혼자 삭이는 대신 마음을 세 줄로 적어 두는 것', talk: '믿는 사람 한 명에게 털어놓는 것', move: '땀이 살짝 날 만큼 몸을 움직이는 것', work: '할 일을 늘리는 대신 하나를 지우는 것', treat: '작은 선물을 하되 상한선을 정해 두는 것' }[a.stress]}, 그거면 충분해요.`.replace('{N}', N));
+  if (mind.length) end.push(mind.join(' '));
+  if (dw) end.push(`조금 멀리서 보면, ${dwText.split('. ').slice(1).join('. ') || dwText}`);
+  end.push(fill(B.close, { N }));
+
+  // 근거
+  const basis = [
+    { k: '올해 간지', v: `${YGZ}(정미) — 천간 丁은 {N}에게 ${Y.god}, 지지 未(본기 己)는 ${Y.zhiGod}`.replace('{N}', N) },
+    { k: '나를 살리는 기운', v: `${ctx.yong.element} (사주 힘: ${ctx.full.strength || '-'})` },
+    { k: '올해 흐름 점수', v: `${Y.score >= 0 ? '+' : ''}${Y.score} → ${T.TONE[Y.tone].label}` },
+    { k: '12운성', v: Y.stage ? `일간이 未에서 ${Y.stage}` : '-' },
+    { k: '기둥과의 관계', v: Y.links.length ? Y.links.map((l) => `${l.on === 'gan' ? '천간' : T.AREA_SHORT[l.pos]} ${l.type}`).join(', ') : '크게 걸리는 관계 없음' },
+    ...(dw ? [{ k: '대운', v: `${dw.ko}(${dw.from}~${dw.to}) · ${T.TONE[dw.tone].label}` }] : []),
+    ...(tj ? [{ k: '토정비결', v: `${tj.code}괘` }] : []),
+    ...(sj ? [{ k: '삼재', v: sj }] : []),
+  ];
+
+  return { year: YEAR, title: `${N}의 2027년`, coreTitle, tone: Y.tone, toneLabel: T.TONE[Y.tone].label, pair: B.pair, sections, months, end, basis, best, careM };
+}

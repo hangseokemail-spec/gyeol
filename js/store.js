@@ -347,6 +347,13 @@ const local = {
     ownedLocal(d, acc);
     return d.raw[acc.id] ?? null;
   },
+  async putRaw(acc, raw) {
+    const d = db();
+    ownedLocal(d, acc);
+    d.raw[acc.id] = raw;
+    saveDb(d);
+    return true;
+  },
   async joinRoom(acc, rid) {
     const d = db();
     ownedLocal(d, acc);
@@ -714,6 +721,11 @@ const fb = {
     return d ? parseJSON(docData(d).data) : null;
   },
 
+  async putRaw(acc, raw) {
+    await commit([{ update: { name: docName(`raw/${acc.id}`), fields: { data: S(JSON.stringify(raw)), updatedAt: T(now()) } } }], acc);
+    return true;
+  },
+
   async joinRoom(acc, rid) {
     if (!isId(rid)) return false;
     // 모임·참여 여부·내 프로필을 batchGet 한 번에
@@ -976,6 +988,17 @@ export async function getRaw() {
   return data;
 }
 
+/** 원자료에 한 덩어리 붙이기(예: 미래 엿보기 맞춤 질문 답 raw.future). 본인만 */
+export async function patchRaw(patch) {
+  const acc = requireAccount();
+  const cur = (await getRaw()) || {};
+  const next = { ...cur, ...patch };
+  if (byteLen(next) > LIMITS.rawBytes) throw fail('raw_too_large');
+  await backend.putRaw(acc, next);
+  rawCache = { id: acc.id, data: next };
+  return next;
+}
+
 export async function joinRoom(roomId) {
   const acc = requireAccount();
   const ok = await backend.joinRoom(acc, roomId);
@@ -1009,7 +1032,7 @@ export async function deleteMe(password) {
 
 export default {
   mode, LIMITS, StoreError, clearCache, me, knownAccounts, switchTo, signOut, forgetAccount, birthKeyOf,
-  createProfile, login, updateProfile, changePassword, getProfile, getProfiles, getRaw,
+  createProfile, login, updateProfile, changePassword, getProfile, getProfiles, getRaw, patchRaw,
   createRoom, getRoom, joinRoom, leaveRoom, myRooms, deleteMe,
   legacyKeys, addLegacyKey, forgetLegacyKey, legacyPeek, moveLegacy,
 };
