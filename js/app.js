@@ -157,13 +157,13 @@ let navWho = undefined;
 function setNav() {
   const m = store.me();
   const id = m ? m.id : null;
-  if (id !== navWho) { navWho = id; AI.refresh(); } // 로그인한 사람이 바뀌면 AI 상태(운영자 여부)도 다시
+  if (id !== navWho) { navWho = id; if (typeof AI.refresh === 'function') AI.refresh(); } // 로그인한 사람이 바뀌면 AI 상태(운영자 여부)도 다시
   put($nav, 
     m ? h('a', { href: `#/p/${m.id}`, class: 'nav-link', text: '내 결' }) : h('a', { href: '#/start', class: 'nav-link', text: '검사하기' }),
     m ? h('a', { href: '#/me', class: 'nav-link', text: '내 정보' }) : h('a', { href: '#/login', class: 'nav-link', text: '불러오기' }),
-    m && AI.isOwner() ? h('button', { type: 'button', class: 'nav-link nav-gear', 'aria-label': 'AI 풀이 설정(운영자)', title: 'AI 풀이 설정', text: '⚙️', onclick: () => AI.openSettings() }) : null);
+    m && typeof AI.isOwner === 'function' && AI.isOwner() ? h('button', { type: 'button', class: 'nav-link nav-gear', 'aria-label': 'AI 풀이 설정(운영자)', title: 'AI 풀이 설정', text: '⚙️', onclick: () => AI.openSettings() }) : null);
 }
-AI.onChange(() => setNav());
+if (typeof AI.onChange === 'function') AI.onChange(() => setNav());
 
 function page(cls, ...kids) {
   const el = h('div', { class: `page ${cls || ''}` }, ...kids);

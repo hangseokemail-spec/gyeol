@@ -134,6 +134,8 @@ if __name__ == '__main__':
         rev = '?'
     open(os.path.join(MODUM, 'GYEOL_VERSION'), 'w', encoding='utf-8').write(rev + '\n')
     print(f'결 파일 {n}개 복사, 학교판 고침 {len(PATCHES)}곳 적용, 결 기준: {rev}')
+    # 결 3.7.1: 스크립트 주소에 내용 지문 붙이기(브라우저가 예전 파일을 붙잡지 않게) — 결·모둠결 index.html 둘 다
+    subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'stamp.py')], check=False)
     if rules_changed:
         print('보안 규칙이 바뀌었어요 → modum/firebase/firestore.rules 를 파이어베이스 콘솔 > Firestore > 규칙에 붙여 넣고 게시하세요.')
     if problems:

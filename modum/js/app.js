@@ -2,7 +2,7 @@
 // 선생님: 로그인 → 모임 만들기(링크) → 학생 명부(한 번 검사한 학생은 계속 남음) → 모임마다 조를 여러 번 → 정하기 → 공개
 // 학생: 링크 → 처음이에요/결이 있어요 → (처음이면) 7분 검사 → 내 결 → 공개된 조·친구 관계
 import './school/adapt.js';            // 학교판 문구를 가장 먼저 씌운다(보고서 모듈보다 앞)
-import * as store from './mstore.js?v=2.0';
+import * as store from './mstore.js';
 import { CONFIG } from './config.js';
 import { SCALE, INTERLUDES } from './questions.js';
 import * as Q from './questions.js';
@@ -17,8 +17,8 @@ import { h, rich, renderSections, renderBlock, renderCards, compactSection, auto
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
 import { josa } from './util/text.js';
 import { groupSizes, sizeOptions, sizesLabel, sizesWords, checkSizes, sum } from './groupSizes.js';
-import { makePlans, placeInto, evaluate, describePlan, ACTIVITY } from './grouping.js?v=2.0';
-import { TEST_ITEMS, teamScores, teamSection } from './school/teamItems.js?v=2.0.1';
+import { makePlans, placeInto, evaluate, describePlan, ACTIVITY } from './grouping.js';
+import { TEST_ITEMS, teamScores, teamSection } from './school/teamItems.js';
 import { pruneSlimReport } from './school/slimReport.js';
 import { createAI } from './ai.js';
 import { askRequest } from './aiPrompts.js';

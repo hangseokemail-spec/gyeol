@@ -4,7 +4,7 @@
 // 결 공통 부분(cardFacts, selfRequest)은 결 js/aiPrompts.js의 복사본을 쓴다.
 import { cardFacts, selfRequest } from '../aiPrompts.js';
 import { LENGTHS } from '../ai.js';
-import { ACTIVITY, ACTIVITY_ROLES } from '../grouping.js?v=2.0';
+import { ACTIVITY, ACTIVITY_ROLES } from '../grouping.js';
 import { josa } from '../util/text.js';
 
 const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';

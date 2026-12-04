@@ -230,3 +230,8 @@ vendor/lunar.js             음력·절기 계산 라이브러리(원 저작자 
 - 토큰: `store.aiToken()`(결), `mstore.aiToken()`(모둠결, 선생님→학생 순).
 - 어두운 화면 `--el-soft`(3.6.1) — 모임 총평 태그·카드 가독성.
 
+### 판이 바뀌어도 예전 파일을 붙잡지 않게 (3.7.1)
+- seoks.app은 스크립트를 4시간 보관하게 내보내서, 새 app.js와 예전 ai.js·store.js가 섞이면 첫 화면이 빈 채로 멈췄음(2026-12-05).
+- `tools/stamp.py`가 index.html·modum/index.html에 **import map**을 넣어 js 아래 모든 모듈 주소에 내용 지문(`?h=앞 8자리`)을 붙이고, app.js·css 링크에도 붙임. 내용이 바뀐 파일만 새로 받음.
+- **판을 올릴 때마다 `python3 tools/stamp.py`**(모둠결 sync 도구가 끝에 자동으로 부름). import 안에 `?v=`를 직접 붙이지 말 것(같은 모듈이 두 번 불림).
+
