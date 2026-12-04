@@ -4,8 +4,8 @@ import { DIMS } from './integrate.js';
 import { paintGyeol, paintPair, mix } from './pattern.js';
 
 const W = 1080, H = 1350;
-const PAPER = '#F2ECDF';
-const INK = '#26221D';
+const PAPER = '#FAF7F0';
+const INK = '#1A1714';
 const INK2 = '#6B6255';
 const SERIF = `'Gowun Batang', 'Nanum Myeongjo', 'Noto Serif KR', 'Noto Serif CJK KR', 'AppleMyungjo', 'Batang', serif`;
 const SANS = `'Pretendard Variable', Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', sans-serif`;

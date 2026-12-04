@@ -6,7 +6,7 @@ import { hashStr } from './util/text.js';
 
 export const ELEMENT_COLORS = { 목: '#3F8F5E', 화: '#E0583F', 토: '#C69447', 금: '#9AA3B2', 수: '#2E5A8C' };
 const ELEMENT_ORDER = ['목', '화', '토', '금', '수'];
-const PAPER = '#F2ECDF';
+const PAPER = '#FAF7F0';
 const PAPER_DARK = '#1D1B18';
 const INK = '#2A251F';
 const INK_DARK = '#E9E2D2';

@@ -47,7 +47,7 @@ function put(node, ...kids) {
   return node;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const isDark = () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+const isDark = () => false; // 늘 밝은 화면(결 3.7 · 모둠결 2.4, 사용자 결정)
 const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const siteBase = () => location.href.split('#')[0];
 const linkTo = (path) => `${siteBase()}#${path}`;
@@ -86,7 +86,7 @@ function nameOf(card) {
 function accentStyle(card) {
   const dark = isDark();
   const pal = paletteOf(card, { element: nameOf(card).element || undefined, dark });
-  return { '--el': pal.base, '--el-deep': pal.deep, '--el-light': pal.light, '--el-soft': mix(dark ? '#1B1916' : '#F2ECDF', pal.base, dark ? 0.34 : 0.22) };
+  return { '--el': pal.base, '--el-deep': pal.deep, '--el-light': pal.light, '--el-soft': mix(dark ? '#1B1916' : '#FAF7F0', pal.base, dark ? 0.34 : 0.2) };
 }
 
 function artFor(card, w, hgt, extra = {}) {

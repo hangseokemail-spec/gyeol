@@ -1,18 +1,19 @@
-/* 결 — 한지 위에 먹으로 쓰고, 사람마다의 결 색을 포인트로 */
+/* 결 — 한지 위에 먹으로 쓰고, 사람마다의 결 색을 포인트로
+   3.7: 늘 밝은 화면(사용자 결정 2026-12-05). 바탕은 더 환하게, 글씨는 더 진하게. 어두운 화면 규칙은 @media not all로 잠가 둠(되살릴 때 prefers-color-scheme: dark로) */
 
 :root {
-  --paper: #F2ECDF;
-  --paper-2: #E8E0CF;
-  --paper-3: #D8CCB4;
-  --ink: #26221D;
-  --ink-2: #5C5449;
-  --ink-3: #8C8273;
-  --line: rgba(38, 34, 29, 0.12);
-  --line-strong: rgba(38, 34, 29, 0.28);
+  --paper: #FAF7F0;
+  --paper-2: #F1ECE1;
+  --paper-3: #E2D8C5;
+  --ink: #1A1714;
+  --ink-2: #3D3730;
+  --ink-3: #685F53;
+  --line: rgba(26, 23, 20, 0.14);
+  --line-strong: rgba(26, 23, 20, 0.34);
   --wood: #3F8F5E; --fire: #E0583F; --earth: #C69447; --metal: #9AA3B2; --water: #2E5A8C;
   --danger: #B3402A;
   /* 사람마다 바뀌는 결 색(앱이 화면마다 덮어씀) */
-  --el: #A08A62; --el-deep: #6E5D3E; --el-light: #C4B08A; --el-soft: #E4D8BF;
+  --el: #A08A62; --el-deep: #6E5D3E; --el-light: #C4B08A; --el-soft: #EEE5D2;
   --accent: var(--el-deep);
   --serif: 'Gowun Batang', 'Nanum Myeongjo', 'Noto Serif KR', 'Noto Serif CJK KR', 'AppleMyungjo', 'Batang', serif;
   --sans: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', system-ui, sans-serif;
@@ -21,10 +22,10 @@
   --hanji: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .32 0 0 0 0 .27 0 0 0 0 .2 0 0 0 .075 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   /* 한지 바탕(힉스필드로 만든 한지 사진을 종이색에 맞춤, 3.5) */
   --paper-img: url("../img/hanji-light.jpg");
-  color-scheme: light;
+  color-scheme: only light;
 }
 
-@media (prefers-color-scheme: dark) {
+@media not all /* 어두운 화면 꺼 둠(3.7) */ {
   :root {
     --paper: #1B1916;
     --paper-2: #26231F;
@@ -56,7 +57,7 @@ body {
   line-height: 1.7;
   word-break: keep-all;
   overflow-wrap: anywhere;
-  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility; /* 3.7: 글씨를 가늘게 깎던 antialiased 뺌 — 더 선명하게 */
   -webkit-tap-highlight-color: transparent;
 }
 /* 화면 전체에 깔리는 한지: 스크롤해도 제자리에 있게 따로 고정 */
@@ -100,7 +101,7 @@ h1:focus, main:focus { outline: none; }
 .site-foot { text-align: center; font-size: 12px; letter-spacing: 0.02em; color: var(--ink-3); padding: 4px 16px calc(18px + env(safe-area-inset-bottom)); }
 .site-foot-name { font-family: var(--serif); font-weight: 700; color: var(--ink-2); }
 @media print { .site-foot { display: none; } }
-.fine { font-size: 13px; color: var(--ink-3); line-height: 1.6; margin: 10px 0 0; }
+.fine { font-size: 13.5px; color: var(--ink-3); line-height: 1.6; margin: 10px 0 0; }
 .err { color: var(--danger); font-size: 14.5px; margin: 8px 0 0; }
 .err:empty { display: none; }
 .callout-lite { padding: 14px 16px; background: var(--paper-2); border-radius: 6px; font-size: 15px; line-height: 1.65; margin: 16px 0; }
@@ -282,7 +283,7 @@ h1:focus, main:focus { outline: none; }
 .mk-other { width: 13px; height: 13px; background: var(--ink); transform: translate(-50%, -50%) rotate(45deg); box-shadow: 0 0 0 3px var(--paper); z-index: 2; }
 .mk-type { width: 12px; height: 12px; background: var(--ink-2); border-radius: 2px; box-shadow: 0 0 0 3px var(--paper); z-index: 2; }
 .mk-saju { width: 14px; height: 14px; border-radius: 50%; background: var(--paper); border: 2.5px solid var(--ink-3); z-index: 1; }
-@media (prefers-color-scheme: dark) { .mk-value, .mk-self, .mk-test { background: var(--el-light); } }
+@media not all /* 어두운 화면 꺼 둠(3.7) */ { .mk-value, .mk-self, .mk-test { background: var(--el-light); } }
 .meter-ends { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; color: var(--ink-2); margin-top: 4px; line-height: 1.4; }
 .meter-ends span:last-child { text-align: right; }
 .meter-note, .mirror-text { font-size: 15px; color: var(--ink-2); margin: 8px 0 0; line-height: 1.7; }
@@ -292,7 +293,7 @@ h1:focus, main:focus { outline: none; }
 .v-same { background: color-mix(in srgb, var(--wood) 16%, transparent); color: #2E6B45; }
 .v-near { background: color-mix(in srgb, var(--earth) 20%, transparent); color: #7E5A20; }
 .v-diff { background: color-mix(in srgb, var(--fire) 15%, transparent); color: #A63A24; }
-@media (prefers-color-scheme: dark) { .v-same { color: #8FD0A5; } .v-near { color: #E3C07E; } .v-diff { color: #F5A08C; } }
+@media not all /* 어두운 화면 꺼 둠(3.7) */ { .v-same { color: #8FD0A5; } .v-near { color: #E3C07E; } .v-diff { color: #F5A08C; } }
 
 /* 가로 막대 */
 .b-bars { margin: 16px 0; display: grid; gap: 14px; }
@@ -325,7 +326,7 @@ h1:focus, main:focus { outline: none; }
 .pil-ko { font-size: 12.5px; color: var(--ink-2); }
 .pil-god { font-size: 11.5px; color: var(--ink-2); }
 .pil-empty { opacity: 0.6; border-top-color: var(--paper-3); }
-@media (prefers-color-scheme: dark) { .pil-cell { background: var(--paper-2) !important; } }
+@media not all /* 어두운 화면 꺼 둠(3.7) */ { .pil-cell { background: var(--paper-2) !important; } }
 
 /* ---------------------------------------------------------------- 관계 */
 .pair-people { display: flex; align-items: center; gap: 10px; margin: 2px 0 10px; }

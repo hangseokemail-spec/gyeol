@@ -32,7 +32,7 @@ const $app = document.getElementById('app');
 const $nav = document.getElementById('topnav');
 const nim = (n) => `${String(n || '').trim()} 님`;
 const pad2 = (n) => String(n).padStart(2, '0');
-const isDark = () => !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+const isDark = () => false; // 늘 밝은 화면(결 3.7 · 모둠결 2.4, 사용자 결정)
 const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 const siteBase = () => location.href.split('#')[0];
 const linkTo = (path) => `${siteBase()}#${path}`;

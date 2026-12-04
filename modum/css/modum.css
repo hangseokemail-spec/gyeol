@@ -1,12 +1,12 @@
 /* 모둠결 — 교실 벽(연초록 회색) 위에 걸린 칠판과 교탁 위 출석부. base.css(결) 위에 덮어쓴다. */
 
 :root {
-  --paper: #E9EDE6;
-  --paper-2: #DCE3DA;
-  --paper-3: #C7D1C6;
-  --ink: #1D2A24;
-  --ink-2: #4A5952;
-  --ink-3: #6F7E77;
+  --paper: #F4F7F2;
+  --paper-2: #E8EEE6;
+  --paper-3: #D5DED4;
+  --ink: #13201A;
+  --ink-2: #33423B;
+  --ink-3: #56655D;
   --line: rgba(29, 42, 36, 0.13);
   --line-strong: rgba(29, 42, 36, 0.3);
   --sheet: #FFFFFF;
@@ -14,7 +14,7 @@
   --board-deep: #233C32;
   --frame: #A7ACA4;
   --chalk: #EEF1E8;
-  --chalk-dim: rgba(238, 241, 232, 0.68);
+  --chalk-dim: rgba(238, 241, 232, 0.84);
   --chalk-yellow: #F2D46B;
   --chalk-pink: #F2A69C;
   --chalk-blue: #A9CCE6;
@@ -27,7 +27,7 @@
   --sans: 'IBM Plex Sans KR', 'Pretendard Variable', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Malgun Gothic', system-ui, sans-serif;
   --dust: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .07 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-@media (prefers-color-scheme: dark) {
+@media not all /* 어두운 화면 꺼 둠(모둠결 2.4) */ {
   :root {
     --paper: #141B18; --paper-2: #1E2823; --paper-3: #2D3A33;
     --ink: #E6ECE6; --ink-2: #B4C0B9; --ink-3: #85938C;
@@ -216,7 +216,7 @@ body::before { display: none; }
 .roll-cell.doing .roll-state { color: var(--focus); font-weight: 600; }
 .roll-cell.empty { background: transparent; border-style: dashed; }
 .roll-cell.hold { background: var(--paper-2); }
-@media (prefers-color-scheme: dark) { .roll-cell.done .roll-state { color: var(--chalk-green); } }
+@media not all /* 어두운 화면 꺼 둠(모둠결 2.4) */ { .roll-cell.done .roll-state { color: var(--chalk-green); } }
 
 /* 조 짜기 */
 .rules { margin: 12px 0; padding: 4px 14px 12px; border-radius: 14px; background: var(--sheet); border: 1px solid var(--line); }
@@ -301,7 +301,7 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 30px; 
 .sheet-btns { align-self: end; padding-top: 8px; }
 .sheet .class-rows { margin-top: 12px; }
 .gcard-cover { margin: 0; padding: 8px 10px 8px 26px; border-radius: 10px; background: color-mix(in srgb, var(--chalk-green) 26%, var(--sheet)); font-size: 13.5px; line-height: 1.55; color: var(--ink); }
-@media (prefers-color-scheme: dark) { .gcard-cover { background: color-mix(in srgb, var(--board) 40%, var(--sheet)); } }
+@media not all /* 어두운 화면 꺼 둠(모둠결 2.4) */ { .gcard-cover { background: color-mix(in srgb, var(--board) 40%, var(--sheet)); } }
 
 /* ─────────── 2.0: 모임·학생 명부·조 편성 여러 개 */
 .nav-btn { background: none; border: 0; font: inherit; cursor: pointer; }
@@ -354,7 +354,7 @@ button.roster-row { grid-template-columns: 72px 1fr auto auto; }
 .st-kept { background: color-mix(in srgb, var(--chalk-blue) 40%, var(--sheet)); color: var(--ink); }
 .st-none { background: transparent; border: 1px dashed var(--line-strong); }
 .st-hold { background: transparent; border: 1px dashed var(--line-strong); color: var(--ink-3); }
-@media (prefers-color-scheme: dark) { .st-done { color: var(--chalk-green); } }
+@media not all /* 어두운 화면 꺼 둠(모둠결 2.4) */ { .st-done { color: var(--chalk-green); } }
 .door-box { display: grid; gap: 8px; padding: 14px 16px; border-radius: 14px; background: var(--sheet); border: 1px solid var(--line); margin: 6px 0 12px; }
 .door-box p { margin: 0; }
 .warn-line { margin: 6px 0; color: var(--ink); font-size: 14px; padding-left: 12px; border-left: 3px solid var(--chalk-yellow); line-height: 1.55; }

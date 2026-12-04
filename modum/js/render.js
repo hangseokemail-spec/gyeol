@@ -2,7 +2,7 @@
 // 원칙: 모든 글자는 textContent(텍스트 노드)로만 넣는다. **굵게** 만 <strong>으로 안전하게 바꾼다.
 import { ELEMENT_COLORS, mix } from './pattern.js';
 
-const PAPER = '#F2ECDF';
+const PAPER = '#FAF7F0';
 
 /** 엘리먼트 만들기. props.text는 textContent, props.svg는 앱 내부에서 만든 SVG 문자열 전용 */
 export function h(tag, props, ...kids) {
