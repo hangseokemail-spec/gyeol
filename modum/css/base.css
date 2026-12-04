@@ -752,3 +752,5 @@ select.field {
 .b-fold-body .b-p, .b-fold-body p { line-height: 1.7; }
 .ftop { margin-bottom: 8px; }
 .ftop .b-h3 { margin-top: 0; }
+.fq-etc { margin-top: 8px; }
+.fq-opt-etc { border-style: dashed; }

@@ -371,7 +371,7 @@ function todayBoxFull(prof, pid, raw) {
   if (!full) return null;
   const fx = buildCtx({ card: prof.card, full, name: nim(prof.nickname), id: pid });
   if (!fx) return null;
-  fx.ans = (raw.future && raw.future.answers) || null;
+  fx.ans = resolvedAns(raw);
   const t = seoulYmd();
   const D = readDay(fx, t, { isToday: true });
   const nx = [1, 2].map((i) => peekDay(fx, addDays(t, i)));
@@ -459,6 +459,45 @@ async function viewHome(ctx) {
 const LINK_PLAIN = { 육합: '마음이 잘 맞음', 반합: '힘이 모임', 충: '흔들림', 형: '꼬임', 파: '틈', 해: '은근한 방해', 원진: '괜한 서운함', 자형: '스스로 몰아붙임', 같은: '같은 기운', 천간합: '끌림·약속', 천간충: '뜻이 부딪힘' };
 const EL_KO = { 목: '나무', 화: '불', 토: '흙', 금: '쇠', 수: '물' };
 const plainHead = (s) => (s && (LINK_PLAIN[s.type] || String(s.head || '').replace(/\(.+\)/, '').trim())) || '';
+/** 기타를 골랐는지 */
+const etcChosen = (ans, q) => (q.type === 'multi' ? (ans[q.id] || []).includes('etc') : ans[q.id] === 'etc');
+/** 기타 글 → 가까운 보기 + 메모 (AI 한 번). 실패하면 null */
+async function tidyEtc(qs, ans) {
+  try {
+    if (typeof AI.refresh === 'function') await AI.refresh();
+    if (!AI.ready()) return null;
+    const items = qs.map((q) => ({ id: q.id, question: q.q, choose: q.type === 'multi' ? `최대 ${q.max}개` : '1개', options: q.opts.map(([v, l]) => `${v}=${l}`).join(', '), answer: ans[`${q.id}_etc`] }));
+    const system = "너는 웹앱 '결'의 답 정리 도우미다. 사용자가 객관식 보기에 없어 직접 적은 답을 읽고, 풀이 계산에 쓸 가장 가까운 보기 id를 고르고, 풀이 문장에 넣을 짧은 메모를 쓴다. 메모는 해요체 한 문장(40자 안팎), 사용자가 적은 사실만, 진단·평가·추측 금지. 반드시 JSON만 출력한다.";
+    const prompt = `아래 항목마다 {"id","pick":[보기 id들],"note"}를 만들어 {"items":[...]} 형태의 JSON 하나만 답해 줘. pick은 choose 개수 안에서 고르고, 정말 맞는 보기가 없으면 가장 가까운 것 하나.\n${JSON.stringify(items)}`;
+    const r = await AI.call({ system, prompt, maxTokens: 600, cache: false });
+    const m = /\{[\s\S]*\}/.exec(r.text || '');
+    const j = m ? JSON.parse(m[0]) : null;
+    if (!j || !Array.isArray(j.items)) return null;
+    const out = {};
+    for (const it of j.items) {
+      const q = qs.find((x) => x.id === it.id);
+      if (!q) continue;
+      const ok = new Set(q.opts.map(([v]) => v));
+      const pick = (Array.isArray(it.pick) ? it.pick : [it.pick]).map(String).filter((v) => ok.has(v)).slice(0, q.type === 'multi' ? q.max : 1);
+      out[q.id] = { text: ans[`${q.id}_etc`], pick, note: String(it.note || '').slice(0, 80), at: new Date().toISOString() };
+    }
+    return Object.keys(out).length ? out : null;
+  } catch (e) { console.warn('기타 답 정리 실패', e); return null; }
+}
+/** 저장된 답 → 풀이에 쓸 답(기타는 AI가 고른 보기로 바꿔 끼움) */
+function resolvedAns(raw) {
+  const a = raw && raw.future && raw.future.answers;
+  if (!a) return null;
+  const out = { ...a };
+  const ai = a.etcAI || {};
+  for (const [k, v] of Object.entries(a)) {
+    if (v === 'etc') out[k] = ai[k] && ai[k].pick[0] ? ai[k].pick[0] : (/^r\d$/.test(k) ? '3' : null);
+    else if (Array.isArray(v) && v.includes('etc')) out[k] = [...new Set([...v.filter((x) => x !== 'etc'), ...((ai[k] && ai[k].pick) || [])])];
+  }
+  out.notes = Object.values(ai).map((x) => x.note).filter(Boolean);
+  return out;
+}
+
 const F_TABS = [{ id: 'today', label: '오늘' }, { id: 'week', label: '이번 주' }, { id: 'month', label: '이번 달' }, { id: 'y2027', label: '2027년' }];
 const ASK_LATER = 'gyeol.future.askLater';
 
@@ -516,8 +555,18 @@ async function viewFuture(ctx, tab) {
   if (!full) { emptyState('생년월일이 있어야 볼 수 있어요', '미래 엿보기는 태어난 날의 기운으로 하루와 한 해를 읽어요. 내 원자료에 생년월일이 없어요.', [linkBtn('내 결로', `#/p/${m.id}`)]); return; }
   const name = nim(prof.nickname);
   const fx = buildCtx({ card: prof.card, full, name, id: m.id });
-  fx.ans = (raw && raw.future && raw.future.answers) || null;
+  fx.ans = resolvedAns(raw);
+  fx.rawAns = (raw && raw.future && raw.future.answers) || null;
   if (!fx.hasTime) fx.noTime = true;
+  if (fx.rawAns && fx.rawAns.etcPending) {
+    const qs = [...T_ASK, ...T_ASK_R, ...T_ASK_VS].filter((q) => fx.rawAns[`${q.id}_etc`] && !(fx.rawAns.etcAI || {})[q.id]);
+    tidyEtc(qs, fx.rawAns).then((got) => {
+      if (!got) return;
+      const answers = { ...fx.rawAns, etcAI: { ...(fx.rawAns.etcAI || {}), ...got } };
+      delete answers.etcPending;
+      store.patchRaw({ future: { ...raw.future, answers } }).catch(() => {});
+    });
+  }
   const today = seoulYmd();
   const cur = F_TABS.some((t) => t.id === tab) ? tab : 'today';
   const content = h('div', { class: 'future-body' });
@@ -528,14 +577,16 @@ async function viewFuture(ctx, tab) {
   const needOf = (ans) => ALL_Q.filter((q) => q.type !== 'text' && !(q.type === 'multi' ? (ans && ans[q.id] && ans[q.id].length) : (ans && ans[q.id])));
   const optName = (list, id) => (list.find(([k]) => k === id) || [])[1] || '';
   const drawAskEntry = () => {
-    const need = needOf(fx.ans);
+    const need = needOf(fx.rawAns);
     if (!need.length) {
       const rh = rhythmOf(fx.ans);
       const bits = [rh ? rh.label : null, (fx.ans.values || []).map((v) => optName(T_VALUES, v)).join('·') ? `중요한 것 ${(fx.ans.values || []).map((v) => optName(T_VALUES, v)).join('·')}` : null, (fx.ans.strengths || []).length ? `강점 ${(fx.ans.strengths || []).map((v) => optName(T_STRS, v)).join('·')}` : null].filter(Boolean);
+      const etcs = [...T_ASK, ...T_ASK_R, ...T_ASK_VS].map((q) => fx.rawAns[`${q.id}_etc`]).filter(Boolean);
+      if (etcs.length) bits.push(`직접 쓴 답 ${etcs.length}개${fx.rawAns.etcPending ? '(정리 대기)' : ''}`);
       put(askBox, h('p', { class: 'fask-done small muted' }, `기록된 나: ${bits.join(' · ')}. 이 답으로 읽고 있어요. `, h('button', { type: 'button', class: 'btn-text small', text: '내 답 보기·고치기', onclick: openAsk })));
       return;
     }
-    const partial = fx.ans && need.length < ALL_Q.length - 1;
+    const partial = fx.rawAns && need.length < ALL_Q.length - 1;
     let later = false;
     try { later = sessionStorage.getItem(ASK_LATER) === '1'; } catch { /* 무시 */ }
     if (later) { put(askBox, h('p', { class: 'small muted' }, h('button', { type: 'button', class: 'btn-text small', text: partial ? `새로 생긴 질문 ${need.length}개에 답하기` : '맞춤 질문에 답하기', onclick: openAsk }))); return; }
@@ -547,7 +598,7 @@ async function viewFuture(ctx, tab) {
         btn('나중에', () => { try { sessionStorage.setItem(ASK_LATER, '1'); } catch { /* 무시 */ } drawAskEntry(); }, 'btn-line btn-sm'))));
   };
   function openAsk() {
-    const ans = { ...(fx.ans || {}) };
+    const ans = { ...(fx.rawAns || {}) };
     const err = h('p', { class: 'err', role: 'alert' });
     let n = 0;
     const qBox = (q) => {
@@ -560,9 +611,11 @@ async function viewFuture(ctx, tab) {
         return box;
       }
       const opts = h('div', { class: 'fq-opts' });
-      const draw = () => put(opts, ...q.opts.map(([v, label]) => {
-        const on = q.type === 'multi' ? (ans[q.id] || []).includes(v) : ans[q.id] === v;
-        return h('button', { type: 'button', class: `fq-opt${on ? ' on' : ''}`, 'aria-pressed': String(on), text: label, onclick: () => {
+      const etcIn = h('input', { class: 'field fq-etc', maxlength: '80', placeholder: '보기에 없으면 직접 적어 주세요', value: ans[`${q.id}_etc`] || '' });
+      etcIn.addEventListener('input', () => { ans[`${q.id}_etc`] = etcIn.value.trim(); });
+      const isOn = (v) => (q.type === 'multi' ? (ans[q.id] || []).includes(v) : ans[q.id] === v);
+      const draw = () => {
+        put(opts, ...[...q.opts, ['etc', '기타 · 직접 쓰기']].map(([v, label]) => h('button', { type: 'button', class: `fq-opt${isOn(v) ? ' on' : ''}${v === 'etc' ? ' fq-opt-etc' : ''}`, 'aria-pressed': String(isOn(v)), text: label, onclick: () => {
           if (q.type === 'multi') {
             const cur = (ans[q.id] || []).slice();
             const i = cur.indexOf(v);
@@ -570,21 +623,37 @@ async function viewFuture(ctx, tab) {
             ans[q.id] = cur;
           } else ans[q.id] = v;
           draw();
-        } });
-      }));
+          if (v === 'etc' && isOn('etc')) etcIn.focus();
+        } })));
+        etcIn.hidden = !isOn('etc');
+      };
       draw();
-      box.append(opts);
+      box.append(opts, etcIn);
       return box;
     };
     const part = (title, list) => [h('h3', { class: 'b-h3', text: title }), ...list.map(qBox)];
     const save = btn('저장하고 다시 읽기', async () => {
       const need = needOf(ans);
       if (need.length) { err.textContent = `아직 고르지 않은 질문이 ${need.length}개 있어요. 목표(주관식)만 비워 둬도 돼요.`; return; }
+      const emptyEtc = ALL_Q.filter((q) => q.type !== 'text' && etcChosen(ans, q) && !String(ans[`${q.id}_etc`] || '').trim());
+      if (emptyEtc.length) { err.textContent = `'기타'를 고른 질문(${emptyEtc.map((q) => ALL_Q.indexOf(q) + 1).join('·')}번)에 내용을 적어 주세요.`; return; }
       save.disabled = true; err.textContent = '';
       const keep = {};
-      for (const q of ALL_Q) if (ans[q.id] != null) keep[q.id] = q.type === 'text' ? String(ans[q.id] || '').slice(0, 60) : ans[q.id];
+      for (const q of ALL_Q) {
+        if (ans[q.id] != null) keep[q.id] = q.type === 'text' ? String(ans[q.id] || '').slice(0, 60) : ans[q.id];
+        if (q.type !== 'text' && etcChosen(ans, q)) keep[`${q.id}_etc`] = String(ans[`${q.id}_etc`] || '').trim().slice(0, 80);
+      }
+      // 기타로 적은 글은 저장할 때 한 번만 AI로 읽어 가까운 보기와 짧은 메모로 정리(fx.ans 원래 정리 결과는 글이 같으면 그대로 씀)
+      const prev = (fx.rawAns && fx.rawAns.etcAI) || {};
+      const todo = ALL_Q.filter((q) => keep[`${q.id}_etc`] && !(prev[q.id] && prev[q.id].text === keep[`${q.id}_etc`]));
+      keep.etcAI = Object.fromEntries(Object.entries(prev).filter(([id, v]) => keep[`${id}_etc`] && v.text === keep[`${id}_etc`]));
+      if (todo.length) {
+        save.textContent = '직접 적은 답을 정리하는 중…';
+        const got = await tidyEtc(todo, keep);
+        if (got) Object.assign(keep.etcAI, got); else keep.etcPending = true;
+      }
       try {
-        await store.patchRaw({ future: { v: 2, answers: keep, savedAt: new Date().toISOString() } });
+        await store.patchRaw({ future: { v: 3, answers: keep, savedAt: new Date().toISOString() } });
         document.getElementById('sheet')?.remove();
         toast('답을 저장했어요. 다음부터는 묻지 않아요');
         route();

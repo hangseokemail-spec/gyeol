@@ -252,6 +252,7 @@ export function year2027(ctx) {
   const rh = rhythmOf(a);
   const meLines = [];
   if (rh) meLines.push(fill(T.CHRONO[rh.type].text, { N }));
+  if ((a.notes || []).length) meLines.push(`직접 적어 준 이야기: ${a.notes.join(' ')}`);
   const vName = (v) => (T.VALUES.find(([k]) => k === v) || [])[1] || v;
   for (const v of (a.values || []).slice(0, 2)) {
     const fitV = (T.VALUE_FIT[v] || []).includes(Y.group) || (T.VALUE_FIT[v] || []).includes(Y.zhiGroup);
