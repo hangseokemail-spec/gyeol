@@ -207,8 +207,8 @@ export function year2027(ctx) {
         P(YT.TJ_LOW[tj.lower]),
         { type: 'kv', items: [
           { k: '상괘', v: `세는 나이 ${tj.age} + 태세수 ${tj.taese}(정미) → 8로 나눈 나머지 ${tj.upper}` },
-          { k: '중괘', v: `음력 생월 ${tj.lmonth}월의 2027년 월건 ${tj.mGZ} 수 + 그 달 ${tj.monthLen}일 → 6으로 나눈 나머지 ${tj.mid}` },
-          { k: '하괘', v: `2027년 음력 ${tj.lmonth}월 ${tj.lday}일(양력 ${tj.birthDay2027.m}월 ${tj.birthDay2027.d}일)의 일진 ${tj.dGZ} 수 + 생일 ${tj.lday} → 3으로 나눈 나머지 ${tj.lower}` },
+          { k: '중괘', v: `음력 생월 ${tj.lmonth}월의 2027년 월건 ${tj.mGZ}의 월건수 ${tj.wolgeon} + 그 달 날수 ${tj.monthLen} → 6으로 나눈 나머지 ${tj.mid}` },
+          { k: '하괘', v: `2027년 음력 ${tj.lmonth}월 ${tj.lday}일(양력 ${tj.birthDay2027.m}월 ${tj.birthDay2027.d}일)의 일진 ${tj.dGZ}의 일진수 ${tj.iljin} + 생일 ${tj.lday} → 3으로 나눈 나머지 ${tj.lower}` },
         ] },
         { type: 'callout', tone: 'info', text: YT.TJ_NOTE },
       ],

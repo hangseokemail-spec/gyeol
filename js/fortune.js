@@ -165,9 +165,15 @@ export function nameElements(name) {
 }
 
 /* ───────── 토정비결 작괘 ───────── */
+// 수표(결 3.8.1 바로잡음): 태세수 = 중천수+중천수 · 월건수 = 선천수+선천수 · 일진수 = 선천수(천간)+중천수(지지)
 // 선천수: 甲己子午 9 · 乙庚丑未 8 · 丙辛寅申 7 · 丁壬卯酉 6 · 戊癸辰戌 5 · 巳亥 4
+// 중천수: 甲己辰戌丑未 11 · 乙庚申酉 10 · 丙辛亥子 9 · 丁壬寅卯 8 · 戊癸巳午 7
+// (류큐대학교 山里純一 논문 표와 같은 값 — 두 계통이 서로 맞는지 test로 확인. 공개 예: 음1976-08-26/2005→212, 음1975-07-25/2024→811, 2023 31세 음3-8→663)
 const XS = { 甲: 9, 己: 9, 子: 9, 午: 9, 乙: 8, 庚: 8, 丑: 8, 未: 8, 丙: 7, 辛: 7, 寅: 7, 申: 7, 丁: 6, 壬: 6, 卯: 6, 酉: 6, 戊: 5, 癸: 5, 辰: 5, 戌: 5, 巳: 4, 亥: 4 };
-const gzNum = (gz) => XS[gz[0]] + XS[gz[1]];
+const JS = { 甲: 11, 己: 11, 辰: 11, 戌: 11, 丑: 11, 未: 11, 乙: 10, 庚: 10, 申: 10, 酉: 10, 丙: 9, 辛: 9, 亥: 9, 子: 9, 丁: 8, 壬: 8, 寅: 8, 卯: 8, 戊: 7, 癸: 7, 巳: 7, 午: 7 };
+const taeseNum = (gz) => JS[gz[0]] + JS[gz[1]];
+const wolgeonNum = (gz) => XS[gz[0]] + XS[gz[1]];
+const iljinNum = (gz) => XS[gz[0]] + JS[gz[1]];
 function jdOf(y, m, d) {
   const a = Math.floor((14 - m) / 12), yy = y + 4800 - a, mm = m + 12 * a - 3;
   return d + Math.floor((153 * mm + 2) / 5) + 365 * yy + Math.floor(yy / 4) - Math.floor(yy / 100) + Math.floor(yy / 400) - 32045;
@@ -194,6 +200,10 @@ export function solarToKLunar(y, m, d) {
  */
 export function tojeong(full, year = 2027) {
   const inp = (full && full.input) || {};
+  return tojeongLunar(inp, year);
+}
+/** 입력(양력·음력 생일) → 그해 토정비결 괘 */
+export function tojeongLunar(inp, year = 2027) {
   let ly, lm, ld;
   if (inp.calendar === 'lunar') { ly = +inp.year; lm = +inp.month; ld = +inp.day; } else {
     const k = solarToKLunar(+inp.year, +inp.month, +inp.day);
@@ -203,7 +213,7 @@ export function tojeong(full, year = 2027) {
   if (!ly || !lm || !ld) return null;
   const age = year - ly + 1;
   const yGZ = GAN_ORDER[((year - 4) % 10 + 10) % 10] + ZHI_ORDER[((year - 4) % 12 + 12) % 12];
-  const taese = gzNum(yGZ);
+  const taese = taeseNum(yGZ);
   const upper = ((age + taese) % 8) || 8;
   // 그해 음력 생월의 월건: 그해 천간으로 정월 천간을 잡는다(갑기→병인, 을경→무인, 병신→경인, 정임→임인, 무계→갑인)
   const firstGan = [2, 4, 6, 8, 0][GAN_ORDER.indexOf(yGZ[0]) % 5];
@@ -211,13 +221,15 @@ export function tojeong(full, year = 2027) {
   const Y = koreanLunarYear(year);
   if (!Y) return null;
   const mo = Y.months.find((x) => x.m === lm && !x.leap);
-  const mid = ((gzNum(mGZ) + mo.len) % 6) || 6;
+  const wolgeon = wolgeonNum(mGZ);
+  const mid = ((wolgeon + mo.len) % 6) || 6;
   const dd = Math.min(ld, mo.len);
   const s = ymdOf(mo.jd + dd - 1);
   const dGZ = lunarOf(s.y, s.m, s.d).getDayInGanZhi();
-  const lower = ((gzNum(dGZ) + ld) % 3) || 3;
+  const iljin = iljinNum(dGZ);
+  const lower = ((iljin + ld) % 3) || 3;
   return {
-    year, yGZ, age, taese, upper, lmonth: lm, lday: ld, mGZ, monthLen: mo.len, mid, dGZ, lower,
+    year, yGZ, age, taese, upper, lmonth: lm, lday: ld, mGZ, wolgeon, monthLen: mo.len, mid, dGZ, iljin, lower,
     code: `${upper}${mid}${lower}`,
     lunarBirth: { y: ly, m: lm, d: ld },
     birthDay2027: s,
