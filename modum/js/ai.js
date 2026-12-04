@@ -117,8 +117,9 @@ function friendlyError(status, body) {
  * @param {Function} o.openSheet  (label, ...content) → { close }
  * @param {string} [o.mainBtn]    주 버튼 class('btn-ink' | 'btn-board')
  * @param {Function} [o.toast]
+ * @param {{url:string, token:Function}} [o.server]  운영자 키 중계 서버(결 3.7). 있으면 사람마다 키를 묻지 않고 서버로 부른다
  */
-export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () => {} }) {
+export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () => {}, server = null }) {
   const KEY = `${prefix}.ai`;
   const CACHE = `${prefix}.aiCache`;
   const subs = new Set();
@@ -127,6 +128,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
   const B = (label, onclick, cls = mainBtn, attrs = {}) => h('button', { type: 'button', class: `btn ${cls}`, onclick, ...attrs, text: label });
 
   function get() {
+    if (SRV) return { on: srv.on, key: '', model: srv.model || DEFAULT_MODEL, length: LENGTHS[srv.length] ? srv.length : 'normal' };
     const s = lsGet(KEY) || {};
     return {
       on: s.on !== false && !!s.key,
@@ -145,9 +147,35 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     try { localStorage.removeItem(KEY); } catch { /* 무시 */ }
     subs.forEach((f) => { try { f(); } catch { /* 무시 */ } });
   }
-  const ready = () => { const s = get(); return s.on && s.key.length > 10; };
   const modelLabel = (id) => (MODELS.find((m) => m.id === id) || { label: id }).label;
   const onChange = (fn) => { subs.add(fn); return () => subs.delete(fn); };
+  const notify = () => subs.forEach((f) => { try { f(); } catch { /* 무시 */ } });
+
+  // ── 운영자 키 중계 서버(결 3.7): 켜고 끄기·모델·분량은 운영자가 정하고, 모두 그 설정으로 받는다 ──
+  const SRV = !!(server && server.url);
+  const SURL = SRV ? String(server.url).replace(/\/+$/, '') : '';
+  let srv = { on: false, model: DEFAULT_MODEL, length: 'normal', owner: false, limit: 0, used: 0, loaded: false };
+  const tokenOr = async () => { try { return (server && server.token) ? await server.token() : null; } catch { return null; } };
+  let refreshing = null;
+  async function refresh() {
+    if (!SRV) return srv;
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      try {
+        const t = await tokenOr();
+        const r = await fetch(`${SURL}/api/status`, { headers: t ? { authorization: `Bearer ${t}` } : {} });
+        const j = r.ok ? await r.json() : null;
+        srv = j ? { on: !!j.on, model: j.model || DEFAULT_MODEL, length: LENGTHS[j.length] ? j.length : 'normal', owner: !!j.owner, limit: j.limit || 0, used: j.used || 0, loaded: true } : { ...srv, on: false, loaded: true };
+      } catch { srv = { ...srv, on: false, loaded: true }; }
+      refreshing = null;
+      notify();
+      return srv;
+    })();
+    return refreshing;
+  }
+  const isOwner = () => SRV && srv.owner;
+  const ready = () => (SRV ? srv.on : (() => { const s = get(); return s.on && s.key.length > 10; })());
+  if (SRV) refresh();
 
   // ── 저장해 둔 풀이 ──
   const cacheKey = (req, s) => `k${hashStr(`${s.model}|${s.length}|${req.system}|${req.prompt}`).toString(36)}${hashStr(`${req.prompt}|${s.model}`).toString(36)}`;
@@ -165,8 +193,9 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
    * Claude 부르기(흘려 받기). onText(지금까지 받은 글 전체)
    * @returns {Promise<{text:string, stop:string, model:string}>}
    */
-  async function call({ system, prompt, maxTokens, onText, signal, settings }) {
+  async function call({ system, prompt, maxTokens, onText, signal, settings, cache = true }) {
     const s = settings || get();
+    if (SRV) return serverCall({ system, prompt, maxTokens, onText, signal, cache, s });
     if (!s.key) { const e = new Error('API 키가 없어요. 설정에서 넣어 주세요.'); e.code = 'nokey'; throw e; }
     let res;
     try {
@@ -227,8 +256,129 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     return { text, stop, model };
   }
 
+  async function serverCall({ system, prompt, maxTokens, onText, signal, cache, s }) {
+    const t = await tokenOr();
+    if (!t) { const e = new Error('로그인하면 AI 풀이를 쓸 수 있어요.'); e.code = 'need_login'; throw e; }
+    let res;
+    try {
+      res = await fetch(`${SURL}/api/ask`, {
+        method: 'POST', signal,
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` },
+        body: JSON.stringify({ system, prompt, maxTokens: maxTokens || LENGTHS[s.length].tokens, cache }),
+      });
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw e;
+      const er = new Error('AI 서버에 닿지 못했어요. 인터넷 연결을 확인해 주세요.'); er.code = 'network'; throw er;
+    }
+    if (!res.ok) {
+      let body = null; try { body = await res.json(); } catch { body = null; }
+      const er = new Error((body && body.error && body.error.message) || `AI 풀이를 받지 못했어요(${res.status}).`);
+      er.code = (body && body.error && body.error.code) || `http${res.status}`;
+      if (er.code === 'off') refresh();
+      throw er;
+    }
+    let text = '', stop = '', model = s.model, buf = '';
+    const handle = (chunk) => {
+      buf += chunk;
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+        const data = ev.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+        if (!data) continue;
+        let j; try { j = JSON.parse(data); } catch { continue; }
+        if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') { text += j.delta.text; if (onText) onText(text); }
+        else if (j.type === 'message_start' && j.message && j.message.model) model = j.message.model;
+        else if (j.type === 'message_delta' && j.delta && j.delta.stop_reason) stop = j.delta.stop_reason;
+        else if (j.type === 'error') { const er = new Error(friendlyError(0, j)); er.code = 'stream'; throw er; }
+      }
+    };
+    if (res.body && res.body.getReader) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) { const { value, done } = await reader.read(); if (done) break; handle(dec.decode(value, { stream: true })); }
+      handle(dec.decode() + '\n\n');
+    } else handle(`${await res.text()}\n\n`);
+    if (!text.trim()) { const er = new Error('빈 답이 왔어요. 다시 해 주세요.'); er.code = 'empty'; throw er; }
+    srv.used += 1;
+    return { text, stop, model };
+  }
+
+  // ── 운영자 설정(서버) ──
+  async function admin(method, body, path = '/api/admin') {
+    const t = await tokenOr();
+    if (!t) throw new Error('로그인이 필요해요.');
+    const r = await fetch(`${SURL}${path}`, { method, headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` }, body: body ? JSON.stringify(body) : undefined });
+    let j = null; try { j = await r.json(); } catch { j = null; }
+    if (!r.ok) throw new Error((j && j.error && j.error.message) || `설정을 다루지 못했어요(${r.status}).`);
+    return j;
+  }
+  async function openAdmin({ onSaved } = {}) {
+    ensureCss();
+    if (!isOwner()) { toast('AI 설정은 운영자만 바꿀 수 있어요'); return null; }
+    let cur;
+    try { cur = await admin('GET'); } catch (e) { toast(e.message); return null; }
+    const known = MODELS.some((m) => m.id === cur.model);
+    const on = h('input', { type: 'checkbox', checked: cur.on ? true : null });
+    const key = h('input', { class: 'field', type: 'password', value: '', placeholder: cur.keySet ? `저장된 키 ${cur.keyTail} — 바꿀 때만 새로 붙여 넣기` : 'sk-ant-로 시작하는 키', autocomplete: 'off', spellcheck: 'false', 'aria-label': 'Anthropic API 키' });
+    const eye = B('보기', () => { key.type = key.type === 'password' ? 'text' : 'password'; eye.textContent = key.type === 'password' ? '보기' : '가리기'; }, 'btn-line btn-sm');
+    const sel = h('select', { class: 'field', 'aria-label': '모델' },
+      MODELS.map((m) => h('option', { value: m.id, selected: m.id === cur.model ? true : null, text: m.label })),
+      h('option', { value: '__custom', selected: known ? null : true, text: '직접 입력' }));
+    const custom = h('input', { class: 'field', value: known ? '' : cur.model, placeholder: '모델 이름 (예: claude-sonnet-5-5)', spellcheck: 'false', hidden: known ? true : null, 'aria-label': '모델 이름 직접 입력' });
+    const mnote = h('p', { class: 'ai-mnote' });
+    const syncNote = () => { custom.hidden = sel.value !== '__custom'; const m = MODELS.find((x) => x.id === sel.value); mnote.textContent = m ? m.note : '새로 나온 모델이나 다른 이름을 쓸 때 적어요.'; };
+    sel.addEventListener('change', syncNote); syncNote();
+    const len = h('select', { class: 'field', 'aria-label': '풀이 분량' }, Object.entries(LENGTHS).map(([id, L]) => h('option', { value: id, selected: id === cur.length ? true : null, text: L.label })));
+    const per = h('input', { class: 'field', type: 'number', min: '1', max: '500', value: String(cur.perUserDaily), 'aria-label': '한 사람당 하루 횟수' });
+    const all = h('input', { class: 'field', type: 'number', min: '1', max: '20000', value: String(cur.globalDaily), 'aria-label': '하루 전체 횟수' });
+    const msg = h('p', { class: 'ai-ok', role: 'status', text: `오늘 ${cur.today.users}명이 ${cur.today.total}번 썼어요. 저장해 둔 풀이를 다시 보여 준 건 세지 않아요.` });
+    const err = h('p', { class: 'ai-err', role: 'alert' });
+    const read = () => ({ on: on.checked, model: sel.value === '__custom' ? custom.value.trim() : sel.value, length: len.value, perUserDaily: Number(per.value), globalDaily: Number(all.value), ...(key.value.trim() ? { key: key.value.trim() } : {}) });
+    let sheet = null;
+    const saveBtn = B('저장', async () => {
+      const v = read(); err.textContent = '';
+      if (v.on && !cur.keySet && !v.key) { err.textContent = 'API 키를 넣어 주세요.'; return; }
+      saveBtn.disabled = true;
+      try { cur = await admin('POST', v); key.value = ''; key.placeholder = `저장된 키 ${cur.keyTail} — 바꿀 때만 새로 붙여 넣기`; toast(cur.on ? 'AI 풀이를 모두에게 켰어요' : 'AI 풀이를 껐어요'); await refresh(); if (onSaved) onSaved(); if (sheet) sheet.close(); }
+      catch (e) { err.textContent = e.message; }
+      saveBtn.disabled = false;
+    });
+    const testBtn = B('연결 확인', async () => {
+      err.textContent = ''; testBtn.disabled = true; msg.textContent = '확인하는 중…';
+      try {
+        const v = read();
+        if (v.key || v.model !== cur.model) cur = await admin('POST', { ...v, on: cur.on });
+        const r = await admin('POST', null, '/api/admin/test');
+        msg.textContent = `연결됐어요 · ${modelLabel(r.model || cur.model)}. 저장을 눌러 마무리해 주세요.`;
+      } catch (e) { msg.textContent = ''; err.textContent = e.message; }
+      testBtn.disabled = false;
+    }, 'btn-line');
+    const delBtn = B('키 지우기', async () => {
+      try { cur = await admin('POST', { clearKey: true }); on.checked = false; key.placeholder = 'sk-ant-로 시작하는 키'; msg.textContent = '서버에서 키를 지우고 AI 풀이를 껐어요.'; await refresh(); } catch (e) { err.textContent = e.message; }
+    }, 'btn-text small');
+    sheet = openSheet('AI 풀이 설정(운영자)',
+      h('div', { class: 'ai-form' },
+        h('p', { class: 'small', text: '여기서 정한 대로 결·모둠결을 쓰는 모든 사람이 AI 풀이와 "내 상황 물어보기"를 써요. 요금은 이 키의 Anthropic 계정으로 나가요.' }),
+        h('label', { class: 'ai-check' }, on, h('span', { text: '모두에게 AI 풀이 켜기' })),
+        h('span', { class: 'label', text: 'Anthropic API 키' }),
+        h('div', { class: 'ai-keyrow' }, key, eye),
+        h('p', { class: 'ai-mnote' }, '키는 ', h('a', { href: 'https://console.anthropic.com/settings/keys', target: '_blank', rel: 'noopener', text: 'Anthropic 콘솔 → API Keys' }), '에서 만들어요. 저장하면 결 AI 서버에만 보관되고, 이 화면에도 다시 보이지 않아요(끝 4자리만).'),
+        h('span', { class: 'label', text: '모델' }), sel, custom, mnote,
+        h('span', { class: 'label', text: '풀이 분량' }), len,
+        h('span', { class: 'label', text: '한 사람당 하루 횟수' }), per,
+        h('span', { class: 'label', text: '하루 전체 횟수' }), all,
+        err, msg,
+        h('div', { class: 'btn-row ai-row' }, saveBtn, testBtn, delBtn),
+        h('ul', { class: 'fine' },
+          h('li', { text: '로그인한 결·모둠결 사용자만 쓸 수 있어요. 운영자 계정은 횟수 제한을 받지 않아요.' }),
+          h('li', { text: '같은 풀이는 서버에 저장해 두고 다시 보여 줘서 요금이 또 들지 않아요. "내 상황 물어보기"는 저장하지 않아요.' }),
+          h('li', { text: '보내는 것은 점수와 풀이 요약, 질문뿐이에요. 생년월일·문항 응답 원본은 보내지 않아요.' }))));
+    return sheet;
+  }
+
   // ── 설정 시트 ──
   function openSettings({ onSaved } = {}) {
+    if (SRV) return openAdmin({ onSaved });
     ensureCss();
     const s = get();
     const raw = lsGet(KEY) || {};
@@ -309,6 +459,14 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
   /** 상태 한 줄 + 설정 버튼 (내 정보·선생님 첫 화면용) */
   function statusBox({ title = 'AI 풀이 (선택)', cls = 'key-card', desc } = {}) {
     ensureCss();
+    if (SRV) {
+      // 운영자에게만: 지금 상태 한 줄 + 설정. 다른 사람에게는 아무것도 보이지 않는다
+      const line = h('p', { class: 'small' });
+      const box = h('section', { class: cls, hidden: true }, h('h2', { class: 'mini-title', text: 'AI 풀이 (운영자)' }), line, B('설정 바꾸기', () => openAdmin(), 'btn-line btn-sm'));
+      const draw = () => { box.hidden = !isOwner(); line.textContent = srv.on ? `모두에게 켜져 있어요 · ${modelLabel(srv.model)} · 한 사람당 하루 ${srv.limit}번` : '꺼져 있어요. 키를 넣고 켜면 모두가 써요.'; };
+      draw(); box.__off = onChange(draw);
+      return box;
+    }
     const line = h('p', { class: 'small' });
     const b = B('설정하기', () => openSettings(), 'btn-line btn-sm');
     const draw = () => {
@@ -347,11 +505,11 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     const head = (badge) => h('div', { class: 'ai-head' }, h('h3', { class: 'ai-title', text: o.title || 'AI 풀이' }), badge ? h('span', { class: 'ai-badge', text: badge }) : null);
     const reqNow = () => { try { return o.build(); } catch (e) { console.warn('AI 요청을 짜지 못했어요', e); return null; } };
     const fill = (...kids) => { box.replaceChildren(...kids.flat().filter(Boolean)); };
-    const settingsBtn = (label = '설정') => B(label, () => openSettings({ onSaved: draw }), 'btn-text small');
+    const settingsBtn = (label = '설정') => (SRV && !isOwner() ? null : B(label, () => openSettings({ onSaved: draw }), 'btn-text small'));
     const draw = () => {
       if (ctrl) return;
       if (!ready()) {
-        if (o.offHidden) { box.hidden = true; fill(); return; }
+        if (o.offHidden || SRV) { box.hidden = true; fill(); return; }
         box.hidden = false;
         fill(head('선택'), h('p', { class: 'ai-intro', text: o.intro || '점수 조합에 맞춘 풀이를 Claude가 더 써 줘요. Anthropic API 키가 있어야 해요.' }),
           h('div', { class: 'ai-row' }, B('AI 풀이 켜기', () => openSettings({ onSaved: draw }), 'btn-line btn-sm')));
@@ -439,7 +597,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     const draw = () => {
       if (ctrl) return;
       if (!ready()) {
-        if (o.offHidden) { box.hidden = true; box.replaceChildren(); return; }
+        if (o.offHidden || SRV) { box.hidden = true; box.replaceChildren(); return; }
         box.hidden = false;
         box.replaceChildren(head('선택'), h('p', { class: 'ai-intro', text: o.intro || '지금 고민을 적으면 내 결을 바탕으로 Claude가 답해 줘요. Anthropic API 키가 있어야 해요.' }),
           h('div', { class: 'ai-row' }, B('AI 풀이 켜기', () => openSettings({ onSaved: draw }), 'btn-line btn-sm')));
@@ -451,7 +609,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
         h('p', { class: 'ai-intro', text: o.intro || '지금 고민을 적으면 내 결을 바탕으로 답해 줘요.' }),
         chips, ta,
         lastErr ? h('p', { class: 'ai-err', role: 'alert', text: lastErr }) : null,
-        h('div', { class: 'ai-row' }, B('물어보기', () => run(), mainBtn), B('설정', () => openSettings({ onSaved: draw }), 'btn-text small')),
+        h('div', { class: 'ai-row' }, B('물어보기', () => run(), mainBtn), SRV && !isOwner() ? null : B('설정', () => openSettings({ onSaved: draw }), 'btn-text small')),
         out,
         o.sendNote ? h('p', { class: 'ai-meta', text: o.sendNote }) : null);
     };
@@ -471,7 +629,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
       let shown = 0;
       const paint = (t) => { if (t.length - shown < 24 && shown) return; shown = t.length; ansBody.replaceChildren(mdToDom(t)); };
       try {
-        const r = await call({ ...req, onText: paint, signal: ctrl.signal, settings: s });
+        const r = await call({ ...req, onText: paint, signal: ctrl.signal, settings: s, cache: false });
         ctrl = null;
         out.replaceChildren(h('p', { class: 'ai-qline', text: `물은 것: ${lastQ}` }), mdToDom(r.text),
           h('div', { class: 'ai-row' }, B('글로 복사', async () => { try { await navigator.clipboard.writeText(r.text); toast('답을 복사했어요'); } catch { toast('복사하지 못했어요'); } }, 'btn-text small')));
@@ -489,5 +647,5 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     return box;
   }
 
-  return { get, save, clearKey, ready, modelLabel, onChange, call, openSettings, statusBox, panel, ask, cacheClear, MODELS, LENGTHS };
+  return { get, save, clearKey, ready, modelLabel, onChange, call, openSettings, statusBox, panel, ask, cacheClear, refresh, isOwner, serverMode: SRV, MODELS, LENGTHS };
 }

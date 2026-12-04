@@ -3,6 +3,7 @@
 // 학생: 링크 → 처음이에요/결이 있어요 → (처음이면) 7분 검사 → 내 결 → 공개된 조·친구 관계
 import './school/adapt.js';            // 학교판 문구를 가장 먼저 씌운다(보고서 모듈보다 앞)
 import * as store from './mstore.js?v=2.0';
+import { CONFIG } from './config.js';
 import { SCALE, INTERLUDES } from './questions.js';
 import * as Q from './questions.js';
 import { scoreAnswers } from './scoring.js';
@@ -27,7 +28,7 @@ import { teamRequest, studentRequest } from './school/aiSchool.js';
 
 const APP = '모둠결';
 // AI 풀이(선택): 선생님 기기 브라우저에만 키를 둔다. 켜는 곳은 선생님 첫 화면
-const AI = createAI({ prefix: 'modum', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-board', toast: (t) => toast(t) });
+const AI = createAI({ prefix: 'modum', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-board', toast: (t) => toast(t), server: CONFIG.aiServer ? { url: CONFIG.aiServer, token: () => store.aiToken() } : null });
 const $app = document.getElementById('app');
 const $nav = document.getElementById('topnav');
 const nim = (n) => `${String(n || '').trim()} 님`;
@@ -446,7 +447,7 @@ function selfView(card, { back, backLabel, who = 'self', note, foot = null }) {
   // 선생님 화면: 이 학생 점수 조합으로 더 풀어 보기(AI, 선택). 학생 화면에서는 이 기기에 키가 있을 때만
   const aiBox = AI.panel({
     title: `${josa(nim(card.nickname), '의')} 점수 조합으로 더 풀어 보기`,
-    intro: '여섯 갈래 풀이는 정해진 문장에서 골라 써요. AI 풀이를 켜면 이 학생 점수 조합에 꼭 맞춰 수업·조별 활동·친구 관계·진로를 더 세세하게 풀어 줘요(선택, Anthropic API 키 필요).',
+    intro: '여섯 갈래 풀이는 정해진 문장에서 골라 써요. AI 풀이를 켜면 이 학생 점수 조합에 꼭 맞춰 수업·조별 활동·친구 관계·진로를 더 세세하게 풀어 줘요.',
     sendNote: '보내는 것: 점수와 위 풀이의 요약. 이름은 기호(〔A〕)로 바꿔 보내고, 생년월일·응답 원본은 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
     build: () => studentRequest(card, rep, { length: AI.get().length }),
     offHidden: who !== 'teacher',
@@ -471,7 +472,7 @@ function selfView(card, { back, backLabel, who = 'self', note, foot = null }) {
   const askPanel = () => {
     if (!askBox) askBox = AI.ask({
       title: '내 상황 물어보기',
-      intro: '요즘 고민을 적으면 내 결을 바탕으로 Claude가 답해 줘요(선택, 이 기기에 Anthropic API 키가 있을 때만). 받은 답은 저장하지 않아요.',
+      intro: '요즘 고민을 적으면 내 결을 바탕으로 Claude가 답해 줘요. 받은 답은 저장하지 않아요.',
       examples: ['모둠 활동에서 자꾸 혼자 다 하게 돼요. 어떻게 나눌까요?', '시험 기간에 집중이 안 돼요. 나에게 맞는 공부법은?', '새 반 친구들과 가까워지고 싶어요. 어떻게 다가갈까요?', '진로를 고민 중이에요. 나는 어떤 쪽이 잘 맞을까요?'],
       sendNote: '보내는 것: 질문, 이름, 점수, 사주 요약, 풀이 요약(깊은 풀이를 열었다면 그 요약 포함). 생년월일·응답 원본은 보내지 않아요.',
       build: (q) => askRequest(card, rep, deepRep && deepRep.sections ? deepRep : null, q, { school: true }),
@@ -1341,7 +1342,7 @@ async function viewTeacherGroup(ctx, gid, plid, n) {
   if (!ctx.alive()) return;
   const foot = mem.length >= 2 ? AI.panel({
     title: `${+n + 1}조 역할 나누기 풀이`,
-    intro: `이 조원들 점수 조합에 맞춰, ${(ACTIVITY[plan.activity] || ACTIVITY.general).label} 활동에서 역할을 어떻게 나누면 서로 살리는지 Claude가 풀어 줘요(선택, Anthropic API 키 필요).`,
+    intro: `이 조원들 점수 조합에 맞춰, ${(ACTIVITY[plan.activity] || ACTIVITY.general).label} 활동에서 역할을 어떻게 나누면 서로 살리는지 Claude가 풀어 줘요.`,
     sendNote: '보내는 것: 조원들의 점수와 앱의 설명. 학생 이름은 기호(〔A〕)로 바꿔 보내고 사주는 보내지 않아요. 받은 풀이는 이 기기에만 저장돼요.',
     build: () => teamRequest({ members: mem.map((m) => ({ pid: m.pid, name: m.name, card: m.card })), desc: d, activity: plan.activity, length: AI.get().length }),
     onLeave,

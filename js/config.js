@@ -14,4 +14,7 @@ const firebaseConfig = {
   appId: "1:440954362949:web:b12d4727ba0cfee4efd72c"
 };
 
-export const CONFIG = { firebase: firebaseConfig };
+// 결 AI 중계 서버(결 3.7): 운영자 키는 이 서버에만 있다. 비워 두면 예전처럼 사람마다 이 기기에 키를 넣는 방식
+const aiServer = 'https://gyeol-ai.3-34-169-45.sslip.io';
+
+export const CONFIG = { firebase: firebaseConfig, aiServer };

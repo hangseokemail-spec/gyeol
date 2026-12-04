@@ -139,6 +139,15 @@ async function authCall(path, body, studentMode) {
 const tokens = new Map();
 const sessFor = (who) => (who === 'T' ? tSess() : jget(K_S));
 function saveSess(who, s) { if (who === 'T') tSave(s); else jset(K_S, s); }
+/** AI 중계 서버에 보낼 로그인 토큰(모둠결 2.4): 선생님 → 학생 순서로 로그인된 쪽 */
+export async function aiToken(prefer) {
+  if (mode !== 'remote') return null;
+  for (const w of prefer === 'S' ? ['S', 'T'] : ['T', 'S']) {
+    const sx = sessFor(w);
+    if (sx && sx.refreshToken) { try { return (await tokenFor(w)).token; } catch { /* 다음 */ } }
+  }
+  return null;
+}
 async function tokenFor(who) {
   const s = sessFor(who);
   if (!s || !s.refreshToken) throw err(who === 'T' ? 'need_teacher' : 'need_student');

@@ -1,0 +1,278 @@
+// 결 AI 중계 서버 — 결 3.7 · 모둠결 2.4
+// 운영자(선생님) 키 하나로 결·모둠결 사용자 모두에게 AI 풀이를 해 준다.
+// - 키는 이 서버의 data/secret.json에만 둔다(웹페이지에는 절대 넣지 않음). 화면으로는 끝 4자리만 돌려준다.
+// - 로그인한 결·모둠결 사용자만(파이어베이스 ID 토큰 서명을 구글 공개 인증서로 직접 검증).
+// - 한 사람당 하루 횟수·하루 전체 횟수 제한, 같은 풀이는 저장해 두고 다시 부르지 않는다.
+// - 운영자 설정(/api/admin)은 OWNER_UIDS에 적힌 계정만.
+// 외부 패키지 없음. Node 18 이상.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const PORT = Number(process.env.PORT || 8820);
+const HOST = process.env.HOST || '127.0.0.1';
+const DATA = process.env.DATA_DIR || '/opt/gyeol-ai/data';
+const PROJECT = process.env.FIREBASE_PROJECT || 'gyeol-403a4';
+const OWNER_UIDS = new Set(String(process.env.OWNER_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean));
+const ORIGINS = new Set(String(process.env.ALLOW_ORIGINS || 'https://hangseokemail-spec.github.io').split(',').map((s) => s.trim()).filter(Boolean));
+const API_URL = process.env.ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages';
+const MAX_BODY = 96 * 1024;
+const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT || 6);
+const CACHE_MAX_FILES = 4000;
+
+const DEFAULTS = { on: false, model: 'claude-sonnet-5-5', length: 'normal', perUserDaily: 20, globalDaily: 400, maxTokensCap: 4000 };
+const LENGTH_TOKENS = { short: 1400, normal: 2600, long: 4000 };
+
+fs.mkdirSync(path.join(DATA, 'cache'), { recursive: true });
+const file = (n) => path.join(DATA, n);
+const readJSON = (n, d) => { try { return JSON.parse(fs.readFileSync(file(n), 'utf8')); } catch { return d; } };
+const writeJSON = (n, v, mode) => { const p = file(n); const t = `${p}.tmp`; fs.writeFileSync(t, JSON.stringify(v), { mode: mode || 0o640 }); fs.renameSync(t, p); };
+
+let settings = { ...DEFAULTS, ...readJSON('settings.json', {}) };
+let secret = readJSON('secret.json', {});
+const seoulDay = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+let usage = readJSON('usage.json', { day: seoulDay(), users: {}, total: 0 });
+const rollDay = () => { const d = seoulDay(); if (usage.day !== d) usage = { day: d, users: {}, total: 0 }; };
+let usageDirty = false;
+setInterval(() => { if (usageDirty) { usageDirty = false; try { writeJSON('usage.json', usage); } catch (e) { console.error('usage 저장 실패', e.message); } } }, 5000).unref();
+
+/* ───────── 파이어베이스 ID 토큰 검증 ───────── */
+const CERT_URL = process.env.CERT_URL || 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com';
+let certs = { exp: 0, map: {} };
+async function googleCerts(force = false) {
+  if (!force && Date.now() < certs.exp) return certs.map;
+  const r = await fetch(CERT_URL);
+  if (!r.ok) throw new Error(`cert ${r.status}`);
+  const map = await r.json();
+  const m = String(r.headers.get('cache-control') || '').match(/max-age=(\d+)/);
+  certs = { map, exp: Date.now() + (m ? Number(m[1]) * 1000 : 3600e3) };
+  return map;
+}
+const b64json = (s) => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
+async function verifyIdToken(tok) {
+  const parts = String(tok || '').split('.');
+  if (parts.length !== 3) throw httpErr(401, '로그인이 필요해요.');
+  const [h, p, s] = parts;
+  let head, claims;
+  try { head = b64json(h); claims = b64json(p); } catch { throw httpErr(401, '로그인 정보가 이상해요. 다시 로그인해 주세요.'); }
+  if (head.alg !== 'RS256' || !head.kid) throw httpErr(401, '로그인 정보가 이상해요.');
+  let map = await googleCerts();
+  if (!map[head.kid]) map = await googleCerts(true);
+  const pem = map[head.kid];
+  if (!pem) throw httpErr(401, '로그인 정보를 확인하지 못했어요. 다시 로그인해 주세요.');
+  const key = new crypto.X509Certificate(pem).publicKey;
+  const ok = crypto.verify('RSA-SHA256', Buffer.from(`${h}.${p}`), key, Buffer.from(s, 'base64url'));
+  const now = Date.now() / 1000;
+  if (!ok || claims.aud !== PROJECT || claims.iss !== `https://securetoken.google.com/${PROJECT}` || !(claims.exp > now) || !(claims.iat <= now + 300) || !claims.sub) {
+    throw httpErr(401, '로그인이 풀렸어요. 다시 로그인해 주세요.');
+  }
+  return { uid: String(claims.sub), email: String(claims.email || '') };
+}
+
+/* ───────── 도우미 ───────── */
+function httpErr(status, message, code) { const e = new Error(message); e.status = status; e.code = code || `e${status}`; return e; }
+function cors(req, res) {
+  const o = req.headers.origin;
+  if (o && ORIGINS.has(o)) {
+    res.setHeader('Access-Control-Allow-Origin', o);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Headers', 'authorization, content-type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Max-Age', '600');
+  }
+}
+function sendJSON(res, status, obj) {
+  if (res.headersSent) { try { res.end(); } catch { /* 무시 */ } return; }
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(obj));
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    let n = 0; const chunks = [];
+    req.on('data', (c) => { n += c.length; if (n > MAX_BODY) { reject(httpErr(413, '보낸 글이 너무 길어요.')); req.destroy(); } else chunks.push(c); });
+    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {}); } catch { reject(httpErr(400, '요청 형식이 이상해요.')); } });
+    req.on('error', reject);
+  });
+}
+const bearer = (req) => { const m = String(req.headers.authorization || '').match(/^Bearer\s+(.+)$/i); return m ? m[1] : ''; };
+async function who(req, required) {
+  const t = bearer(req);
+  if (!t) { if (required) throw httpErr(401, '로그인해야 AI 풀이를 쓸 수 있어요.', 'need_login'); return null; }
+  return verifyIdToken(t);
+}
+const ready = () => !!(settings.on && secret.key);
+const keyTail = () => (secret.key ? `…${String(secret.key).slice(-4)}` : '');
+const MODEL_RE = /^claude-[a-z0-9][a-z0-9.-]{2,60}$/;
+
+const GUARD = '\n\n[운영 규칙] 이 대화는 웹앱 "결"(자기 이해·관계 풀이) 안에서만 쓰인다. 결의 풀이·자기 이해·관계·생활 고민과 상관없는 요청(코딩, 숙제 대신하기, 긴 글 대필, 다른 서비스 흉내 등)은 한두 문장으로 정중히 거절하고 결로 할 수 있는 이야기를 권한다. 한국어로만 답한다.';
+
+/* ───────── Claude 부르기(흘려 보내며 모으기) ───────── */
+let running = 0;
+async function relay(res, { system, prompt, maxTokens, model, key }, onDone) {
+  const up = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }], stream: true }),
+  });
+  if (!up.ok) {
+    let body = null; try { body = await up.json(); } catch { body = null; }
+    const msg = (body && body.error && body.error.message) || '';
+    const type = (body && body.error && body.error.type) || '';
+    let m = 'Claude 쪽에서 문제가 났어요. 잠시 뒤 다시 해 주세요.';
+    if (up.status === 401 || type === 'authentication_error') m = 'AI 키가 맞지 않아요. 운영자 설정에서 키를 다시 넣어 주세요.';
+    else if (/credit|balance|billing/i.test(msg)) m = 'AI 키 계정의 잔액이 부족해요. 운영자에게 알려 주세요.';
+    else if (up.status === 404 || type === 'not_found_error') m = '설정된 모델을 찾지 못했어요. 운영자 설정에서 모델을 바꿔 주세요.';
+    else if (up.status === 429) m = '요청이 몰렸어요. 1분쯤 뒤 다시 해 주세요.';
+    else if (up.status === 529) m = 'Claude 쪽이 붐벼요. 잠시 뒤 다시 해 주세요.';
+    throw httpErr(up.status === 401 || up.status === 404 ? 502 : (up.status >= 500 ? 502 : up.status), m, `up${up.status}`);
+  }
+  res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+  let text = '', buf = '', usedModel = model;
+  const dec = new TextDecoder();
+  const reader = up.body.getReader();
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    res.write(value);
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+      const data = ev.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5).trim()).join('');
+      if (!data) continue;
+      try {
+        const j = JSON.parse(data);
+        if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') text += j.delta.text;
+        else if (j.type === 'message_start' && j.message && j.message.model) usedModel = j.message.model;
+      } catch { /* 무시 */ }
+    }
+  }
+  res.end();
+  onDone(text, usedModel);
+}
+function sseFromText(res, text, model) {
+  res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
+  const ev = (o) => res.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
+  ev({ type: 'message_start', message: { model, cached: true } });
+  ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+  ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' } });
+  ev({ type: 'message_stop' });
+  res.end();
+}
+function cacheName(o) { return crypto.createHash('sha256').update(`${o.model}|${o.maxTokens}|${o.system}|${o.prompt}`).digest('hex').slice(0, 40); }
+function cacheGet(n) { try { return JSON.parse(fs.readFileSync(path.join(DATA, 'cache', `${n}.json`), 'utf8')); } catch { return null; } }
+function cachePut(n, v) {
+  try {
+    fs.writeFileSync(path.join(DATA, 'cache', `${n}.json`), JSON.stringify(v));
+    if (Math.random() < 0.02) {
+      const dir = path.join(DATA, 'cache');
+      const fsx = fs.readdirSync(dir);
+      if (fsx.length > CACHE_MAX_FILES) fsx.map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => a.t - b.t).slice(0, fsx.length - CACHE_MAX_FILES).forEach((x) => fs.unlinkSync(path.join(dir, x.f)));
+    }
+  } catch (e) { console.error('cache 저장 실패', e.message); }
+}
+
+/* ───────── 경로 ───────── */
+async function route(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const p = url.pathname.replace(/\/+$/, '') || '/';
+  if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
+  if (p === '/health') { sendJSON(res, 200, { ok: true }); return; }
+
+  if (p === '/api/status' && req.method === 'GET') {
+    let u = null; try { u = await who(req, false); } catch { u = null; }
+    rollDay();
+    sendJSON(res, 200, {
+      on: ready(), model: settings.model, length: settings.length,
+      owner: !!(u && OWNER_UIDS.has(u.uid)), signedIn: !!u,
+      limit: settings.perUserDaily, used: u ? (usage.users[u.uid] || 0) : 0,
+    });
+    return;
+  }
+
+  if (p === '/api/ask' && req.method === 'POST') {
+    const u = await who(req, true);
+    if (!ready()) throw httpErr(503, '지금은 AI 풀이가 꺼져 있어요.', 'off');
+    const b = await readBody(req);
+    const system = String(b.system || '').slice(0, 12000);
+    const prompt = String(b.prompt || '').slice(0, 24000);
+    if (!prompt.trim()) throw httpErr(400, '물을 내용이 비어 있어요.');
+    const maxTokens = Math.max(16, Math.min(Number(b.maxTokens) || LENGTH_TOKENS[settings.length] || 2600, settings.maxTokensCap));
+    const job = { system: system + GUARD, prompt, maxTokens, model: settings.model, key: secret.key };
+    const useCache = b.cache !== false;
+    const cn = useCache ? cacheName(job) : null;
+    if (cn) { const c = cacheGet(cn); if (c && c.text) { sseFromText(res, c.text, c.model); return; } }
+    rollDay();
+    const isOwner = OWNER_UIDS.has(u.uid);
+    const mine = usage.users[u.uid] || 0;
+    if (!isOwner && mine >= settings.perUserDaily) throw httpErr(429, `오늘 쓸 수 있는 AI 풀이(${settings.perUserDaily}번)를 다 썼어요. 내일 다시 써 주세요.`, 'user_limit');
+    if (!isOwner && usage.total >= settings.globalDaily) throw httpErr(429, '오늘 AI 풀이가 많이 쓰여서 잠시 쉬어요. 내일 다시 써 주세요.', 'global_limit');
+    if (running >= MAX_CONCURRENT) throw httpErr(429, '지금 AI 풀이를 부탁한 사람이 많아요. 잠시 뒤 다시 해 주세요.', 'busy');
+    usage.users[u.uid] = mine + 1; usage.total += 1; usageDirty = true;
+    running += 1;
+    try {
+      await relay(res, job, (text, model) => { if (cn && text.trim()) cachePut(cn, { text, model, at: new Date().toISOString() }); });
+    } catch (e) {
+      usage.users[u.uid] = Math.max(0, (usage.users[u.uid] || 1) - 1); usage.total = Math.max(0, usage.total - 1); usageDirty = true;
+      throw e;
+    } finally { running -= 1; }
+    return;
+  }
+
+  if (p === '/api/admin') {
+    const u = await who(req, true);
+    if (!OWNER_UIDS.has(u.uid)) throw httpErr(403, '운영자만 쓸 수 있어요.', 'not_owner');
+    if (req.method === 'GET') {
+      rollDay();
+      const users = Object.keys(usage.users).length;
+      sendJSON(res, 200, { ...settings, keySet: !!secret.key, keyTail: keyTail(), today: { day: usage.day, total: usage.total, users } });
+      return;
+    }
+    if (req.method === 'POST') {
+      const b = await readBody(req);
+      const next = { ...settings };
+      if (typeof b.on === 'boolean') next.on = b.on;
+      if (typeof b.model === 'string') { const m = b.model.trim(); if (!MODEL_RE.test(m)) throw httpErr(400, '모델 이름이 이상해요.'); next.model = m; }
+      if (typeof b.length === 'string' && LENGTH_TOKENS[b.length]) next.length = b.length;
+      if (b.perUserDaily != null) next.perUserDaily = Math.max(1, Math.min(500, Math.round(Number(b.perUserDaily) || DEFAULTS.perUserDaily)));
+      if (b.globalDaily != null) next.globalDaily = Math.max(1, Math.min(20000, Math.round(Number(b.globalDaily) || DEFAULTS.globalDaily)));
+      if (typeof b.key === 'string' && b.key.trim()) {
+        const k = b.key.trim().replace(/\s+/g, '');
+        if (!/^sk-ant-[A-Za-z0-9_-]{20,}$/.test(k)) throw httpErr(400, 'API 키 모양이 이상해요. sk-ant-로 시작하는 키를 그대로 붙여 넣어 주세요.');
+        secret = { key: k, at: new Date().toISOString() };
+        writeJSON('secret.json', secret, 0o600);
+      }
+      if (b.clearKey === true) { secret = {}; writeJSON('secret.json', secret, 0o600); next.on = false; }
+      settings = next; writeJSON('settings.json', settings);
+      sendJSON(res, 200, { ...settings, keySet: !!secret.key, keyTail: keyTail() });
+      return;
+    }
+  }
+
+  if (p === '/api/admin/test' && req.method === 'POST') {
+    const u = await who(req, true);
+    if (!OWNER_UIDS.has(u.uid)) throw httpErr(403, '운영자만 쓸 수 있어요.', 'not_owner');
+    if (!secret.key) throw httpErr(400, '먼저 API 키를 저장해 주세요.');
+    const r = await fetch(API_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret.key, 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model: settings.model, max_tokens: 20, messages: [{ role: 'user', content: '"연결됐어요"라고만 답해 주세요.' }] }) });
+    let j = null; try { j = await r.json(); } catch { j = null; }
+    if (!r.ok) throw httpErr(502, (j && j.error && j.error.message) ? `연결 실패: ${j.error.message}` : `연결 실패(${r.status})`);
+    sendJSON(res, 200, { ok: true, model: j && j.model, text: j && j.content && j.content[0] && j.content[0].text });
+    return;
+  }
+
+  sendJSON(res, 404, { error: { message: '없는 주소예요.' } });
+}
+
+const server = http.createServer(async (req, res) => {
+  cors(req, res);
+  try { await route(req, res); }
+  catch (e) {
+    const status = e.status || 500;
+    if (status >= 500 && !e.code) console.error(new Date().toISOString(), e);
+    sendJSON(res, status, { error: { message: e.status ? e.message : '서버에서 문제가 났어요. 잠시 뒤 다시 해 주세요.', code: e.code || 'server' } });
+  }
+});
+server.requestTimeout = 180000;
+server.listen(PORT, HOST, () => console.log(`gyeol-ai on ${HOST}:${PORT} · owners ${OWNER_UIDS.size} · origins ${[...ORIGINS].join(' ')}`));
