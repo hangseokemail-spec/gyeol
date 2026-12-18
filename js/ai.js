@@ -97,6 +97,18 @@ export function mdToDom(text) {
   return root;
 }
 
+/** Anthropic 콘솔에서 정한 월 사용 한도에 닿았을 때(결 3.11.1). 'regain access on 2027-01-01 at 00:00 UTC'를 한국 시각으로 */
+function limitText(msg, owner) {
+  const m = /on (\d{4})-(\d{2})-(\d{2}) at (\d{2}):(\d{2}) UTC/.exec(String(msg || ''));
+  let when = '';
+  if (m) {
+    const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) + 9 * 3600e3);
+    when = `${d.getUTCMonth() + 1}월 ${d.getUTCDate()}일 ${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`;
+  }
+  if (!owner) return `AI 풀이가 이번 달 한도에 닿아 쉬고 있어요${when ? `(${when}에 다시 열려요)` : ''}. 다른 풀이는 그대로 볼 수 있어요.`;
+  return `AI 키 계정이 Anthropic 콘솔에 정해 둔 월 사용 한도에 닿았어요. 콘솔 Settings → Limits에서 한도를 올리면 바로 다시 돼요${when ? `(그대로 두면 ${when}에 풀려요)` : ''}.`;
+}
+
 function friendlyError(status, body) {
   const msg = (body && body.error && body.error.message) || '';
   const type = (body && body.error && body.error.type) || '';
@@ -104,6 +116,7 @@ function friendlyError(status, body) {
   if (status === 403 || type === 'permission_error') return '이 키로는 이 모델을 쓸 수 없어요. 다른 모델을 고르거나 키 권한을 확인해 주세요.';
   if (status === 404 || type === 'not_found_error') return '모델 이름을 찾지 못했어요. 설정에서 다른 모델을 골라 주세요.';
   if (/credit|balance|billing/i.test(msg)) return '키 계정의 크레딧(잔액)이 부족해요. Anthropic 콘솔에서 충전한 뒤 다시 해 주세요.';
+  if (/usage limit/i.test(msg)) return limitText(msg, true);
   if (status === 429 || type === 'rate_limit_error') return '요청이 한꺼번에 몰렸어요. 1분쯤 뒤에 다시 해 주세요.';
   if (status === 529 || type === 'overloaded_error') return 'Claude 쪽이 지금 붐벼요. 잠시 뒤 다시 해 주세요.';
   if (status >= 500) return 'Claude 쪽에서 잠깐 문제가 났어요. 잠시 뒤 다시 해 주세요.';
@@ -256,6 +269,20 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     return { text, stop, model };
   }
 
+  /** 중계 서버가 'Claude 쪽 문제'로만 알려 줄 때 진짜 까닭 찾기(결 3.11.1) — 운영자는 연결 시험으로 원문을 받고, 다른 사람은 쉬운 말로 */
+  async function upstreamWhy(t, fallback) {
+    if (!isOwner()) return 'AI 풀이가 지금 쉬고 있어요. 다른 풀이는 그대로 볼 수 있어요. 조금 뒤 다시 해 주세요.';
+    try {
+      const r = await fetch(`${SURL}/api/admin/test`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` }, body: '{}' });
+      if (r.ok) return fallback;
+      const j = await r.json();
+      const raw = String((j && j.error && j.error.message) || '').replace(/^연결 실패:\s*/, '');
+      if (/usage limit/i.test(raw)) return limitText(raw, true);
+      if (/credit|balance|billing/i.test(raw)) return 'AI 키 계정의 크레딧(잔액)이 부족해요. Anthropic 콘솔에서 충전하면 바로 다시 돼요.';
+      return raw ? `Claude가 요청을 받지 않았어요: ${raw}` : fallback;
+    } catch { return fallback; }
+  }
+
   async function serverCall({ system, prompt, maxTokens, onText, signal, cache, s }) {
     const t = await tokenOr();
     if (!t) { const e = new Error('로그인하면 AI 풀이를 쓸 수 있어요.'); e.code = 'need_login'; throw e; }
@@ -275,6 +302,8 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
       const er = new Error((body && body.error && body.error.message) || `AI 풀이를 받지 못했어요(${res.status}).`);
       er.code = (body && body.error && body.error.code) || `http${res.status}`;
       if (er.code === 'off') refresh();
+      if (er.code === 'quota') er.message = limitText(body.error.raw || '', isOwner());
+      else if (/^up\d/.test(er.code)) er.message = await upstreamWhy(t, er.message);
       throw er;
     }
     let text = '', stop = '', model = s.model, buf = '';
@@ -605,13 +634,13 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
       }
       box.hidden = false;
       const s = get();
-      box.replaceChildren(head(modelLabel(s.model)),
+      box.replaceChildren(...[head(modelLabel(s.model)),
         h('p', { class: 'ai-intro', text: o.intro || '지금 고민을 적으면 내 결을 바탕으로 답해 줘요.' }),
         chips, ta,
         lastErr ? h('p', { class: 'ai-err', role: 'alert', text: lastErr }) : null,
         h('div', { class: 'ai-row' }, B('물어보기', () => run(), mainBtn), SRV && !isOwner() ? null : B('설정', () => openSettings({ onSaved: draw }), 'btn-text small')),
         out,
-        o.sendNote ? h('p', { class: 'ai-meta', text: o.sendNote }) : null);
+        o.sendNote ? h('p', { class: 'ai-meta', text: o.sendNote }) : null].filter(Boolean));
     };
     async function run() {
       if (ctrl) return;

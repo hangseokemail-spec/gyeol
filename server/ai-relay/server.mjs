@@ -125,6 +125,7 @@ async function relay(res, { system, prompt, maxTokens, model, key }, onDone) {
     else if (up.status === 404 || type === 'not_found_error') m = '설정된 모델을 찾지 못했어요. 운영자 설정에서 모델을 바꿔 주세요.';
     else if (up.status === 429) m = '요청이 몰렸어요. 1분쯤 뒤 다시 해 주세요.';
     else if (up.status === 529) m = 'Claude 쪽이 붐벼요. 잠시 뒤 다시 해 주세요.';
+    if (/usage limit/i.test(msg)) { const e = httpErr(503, 'AI 풀이가 이번 달 사용 한도에 닿아 쉬고 있어요.', 'quota'); e.raw = msg; throw e; }
     throw httpErr(up.status === 401 || up.status === 404 ? 502 : (up.status >= 500 ? 502 : up.status), m, `up${up.status}`);
   }
   res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
@@ -271,7 +272,7 @@ const server = http.createServer(async (req, res) => {
   catch (e) {
     const status = e.status || 500;
     if (status >= 500 && !e.code) console.error(new Date().toISOString(), e);
-    sendJSON(res, status, { error: { message: e.status ? e.message : '서버에서 문제가 났어요. 잠시 뒤 다시 해 주세요.', code: e.code || 'server' } });
+    sendJSON(res, status, { error: { message: e.status ? e.message : '서버에서 문제가 났어요. 잠시 뒤 다시 해 주세요.', code: e.code || 'server', ...(e.raw ? { raw: String(e.raw).slice(0, 300) } : {}) } });
   }
 });
 server.requestTimeout = 180000;
