@@ -8,6 +8,8 @@ User=www-data
 Group=www-data
 WorkingDirectory=/opt/gyeol-ai
 EnvironmentFile=/opt/gyeol-ai/env
+# 서버 공용 키(전략실 관리) 두 줄만 뽑아 data/keys.env(600, www-data)로 — 석스 위키 'AI 키는 서버 공용 키 하나'
+ExecStartPre=+/bin/sh -c 'umask 077; grep -E "^ANTHROPIC_API_KEY(_B)?=" /etc/seoks/secrets.env > /opt/gyeol-ai/data/keys.env 2>/dev/null || true; chown www-data:www-data /opt/gyeol-ai/data/keys.env'
 ExecStart=/usr/bin/env node /opt/gyeol-ai/server.mjs
 Restart=always
 RestartSec=3

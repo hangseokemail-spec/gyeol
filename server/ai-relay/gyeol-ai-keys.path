@@ -1,0 +1,9 @@
+[Unit]
+Description=결 AI 중계 서버 — 공용 키 파일이 바뀌면 다시 켜기
+
+[Path]
+PathChanged=/etc/seoks/secrets.env
+Unit=gyeol-ai-keys.service
+
+[Install]
+WantedBy=multi-user.target

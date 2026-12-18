@@ -1,6 +1,6 @@
 // 결 AI 중계 서버 — 결 3.7 · 모둠결 2.4
 // 운영자(선생님) 키 하나로 결·모둠결 사용자 모두에게 AI 풀이를 해 준다.
-// - 키는 이 서버의 data/secret.json에만 둔다(웹페이지에는 절대 넣지 않음). 화면으로는 끝 4자리만 돌려준다.
+// - 키는 서버 공용 키(/etc/seoks/secrets.env → data/keys.env, 전략실 관리)가 먼저, 예전 앱 키(data/secret.json)는 마지막 예비. 웹페이지에는 절대 넣지 않고 화면으로는 끝 4자리만 돌려준다.
 // - 로그인한 결·모둠결 사용자만(파이어베이스 ID 토큰 서명을 구글 공개 인증서로 직접 검증).
 // - 한 사람당 하루 횟수·하루 전체 횟수 제한, 같은 풀이는 저장해 두고 다시 부르지 않는다.
 // - 운영자 설정(/api/admin)은 OWNER_UIDS에 적힌 계정만.
@@ -31,6 +31,23 @@ const writeJSON = (n, v, mode) => { const p = file(n); const t = `${p}.tmp`; fs.
 
 let settings = { ...DEFAULTS, ...readJSON('settings.json', {}) };
 let secret = readJSON('secret.json', {});
+/* 서버 공용 키(석스 위키: AI 키는 서버 공용 키 하나 — 전략실 관리). systemd ExecStartPre가
+   /etc/seoks/secrets.env의 ANTHROPIC_API_KEY·ANTHROPIC_API_KEY_B 두 줄만 data/keys.env(600)로 뽑아 둔다.
+   순서: 공용 A → 공용 B → (예전) 앱 화면에서 넣은 키. 앞 키가 401·403·429·한도·잔액 부족이면 다음 키. */
+let shared = { mtime: 0, keys: [] };
+function sharedKeys() {
+  try {
+    const st = fs.statSync(file('keys.env'));
+    if (st.mtimeMs !== shared.mtime) {
+      const txt = fs.readFileSync(file('keys.env'), 'utf8');
+      const get = (n) => { const m = new RegExp(`^${n}=["']?([^"'\\s]+)`, 'm').exec(txt); return m ? m[1] : ''; };
+      shared = { mtime: st.mtimeMs, keys: [['공용 A', get('ANTHROPIC_API_KEY')], ['공용 B', get('ANTHROPIC_API_KEY_B')]].filter((x) => x[1]) };
+    }
+  } catch { shared = { mtime: 0, keys: [] }; }
+  return shared.keys;
+}
+const allKeys = () => [...sharedKeys(), ...(secret.key ? [['앱 키', secret.key]] : [])];
+const nextKeyWorth = (status, msg) => status === 401 || status === 403 || status === 429 || /usage limit|credit|balance|billing/i.test(msg || '');
 const seoulDay = () => new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
 let usage = readJSON('usage.json', { day: seoulDay(), users: {}, total: 0 });
 const rollDay = () => { const d = seoulDay(); if (usage.day !== d) usage = { day: d, users: {}, total: 0 }; };
@@ -101,24 +118,32 @@ async function who(req, required) {
   if (!t) { if (required) throw httpErr(401, '로그인해야 AI 풀이를 쓸 수 있어요.', 'need_login'); return null; }
   return verifyIdToken(t);
 }
-const ready = () => !!(settings.on && secret.key);
-const keyTail = () => (secret.key ? `…${String(secret.key).slice(-4)}` : '');
+const ready = () => !!(settings.on && allKeys().length);
+const keyTail = () => allKeys().map(([n, k]) => `${n} …${String(k).slice(-4)}`).join(' · ');
 const MODEL_RE = /^claude-[a-z0-9][a-z0-9.-]{2,60}$/;
 
 const GUARD = '\n\n[운영 규칙] 이 대화는 웹앱 "결"(자기 이해·관계 풀이) 안에서만 쓰인다. 결의 풀이·자기 이해·관계·생활 고민과 상관없는 요청(코딩, 숙제 대신하기, 긴 글 대필, 다른 서비스 흉내 등)은 한두 문장으로 정중히 거절하고 결로 할 수 있는 이야기를 권한다. 한국어로만 답한다.';
 
 /* ───────── Claude 부르기(흘려 보내며 모으기) ───────── */
 let running = 0;
-async function relay(res, { system, prompt, maxTokens, model, key }, onDone) {
-  const up = await fetch(API_URL, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }], stream: true }),
-  });
+async function relay(res, { system, prompt, maxTokens, model }, onDone) {
+  const keys = allKeys();
+  if (!keys.length) throw httpErr(503, '지금은 AI 풀이가 꺼져 있어요.', 'off');
+  let up = null, body = null, msg = '', type = '';
+  for (let i = 0; i < keys.length; i += 1) {
+    up = await fetch(API_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': keys[i][1], 'anthropic-version': '2023-06-01' },
+      body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }], stream: true }),
+    });
+    if (up.ok) break;
+    body = null; try { body = await up.json(); } catch { body = null; }
+    msg = (body && body.error && body.error.message) || '';
+    type = (body && body.error && body.error.type) || '';
+    console.error(new Date().toISOString(), `키 ${keys[i][0]} 실패 ${up.status} ${type} ${msg.slice(0, 160)}`);
+    if (!nextKeyWorth(up.status, msg)) break;
+  }
   if (!up.ok) {
-    let body = null; try { body = await up.json(); } catch { body = null; }
-    const msg = (body && body.error && body.error.message) || '';
-    const type = (body && body.error && body.error.type) || '';
     let m = 'Claude 쪽에서 문제가 났어요. 잠시 뒤 다시 해 주세요.';
     if (up.status === 401 || type === 'authentication_error') m = 'AI 키가 맞지 않아요. 운영자 설정에서 키를 다시 넣어 주세요.';
     else if (/credit|balance|billing/i.test(msg)) m = 'AI 키 계정의 잔액이 부족해요. 운영자에게 알려 주세요.';
@@ -200,7 +225,7 @@ async function route(req, res) {
     const prompt = String(b.prompt || '').slice(0, 24000);
     if (!prompt.trim()) throw httpErr(400, '물을 내용이 비어 있어요.');
     const maxTokens = Math.max(16, Math.min(Number(b.maxTokens) || LENGTH_TOKENS[settings.length] || 2600, settings.maxTokensCap));
-    const job = { system: system + GUARD, prompt, maxTokens, model: settings.model, key: secret.key };
+    const job = { system: system + GUARD, prompt, maxTokens, model: settings.model };
     const useCache = b.cache !== false;
     const cn = useCache ? cacheName(job) : null;
     if (cn) { const c = cacheGet(cn); if (c && c.text) { sseFromText(res, c.text, c.model); return; } }
@@ -227,7 +252,7 @@ async function route(req, res) {
     if (req.method === 'GET') {
       rollDay();
       const users = Object.keys(usage.users).length;
-      sendJSON(res, 200, { ...settings, keySet: !!secret.key, keyTail: keyTail(), today: { day: usage.day, total: usage.total, users } });
+      sendJSON(res, 200, { ...settings, keySet: !!allKeys().length, keyTail: keyTail(), today: { day: usage.day, total: usage.total, users } });
       return;
     }
     if (req.method === 'POST') {
@@ -246,7 +271,7 @@ async function route(req, res) {
       }
       if (b.clearKey === true) { secret = {}; writeJSON('secret.json', secret, 0o600); next.on = false; }
       settings = next; writeJSON('settings.json', settings);
-      sendJSON(res, 200, { ...settings, keySet: !!secret.key, keyTail: keyTail() });
+      sendJSON(res, 200, { ...settings, keySet: !!allKeys().length, keyTail: keyTail() });
       return;
     }
   }
@@ -254,12 +279,17 @@ async function route(req, res) {
   if (p === '/api/admin/test' && req.method === 'POST') {
     const u = await who(req, true);
     if (!OWNER_UIDS.has(u.uid)) throw httpErr(403, '운영자만 쓸 수 있어요.', 'not_owner');
-    if (!secret.key) throw httpErr(400, '먼저 API 키를 저장해 주세요.');
-    const r = await fetch(API_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': secret.key, 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model: settings.model, max_tokens: 20, messages: [{ role: 'user', content: '"연결됐어요"라고만 답해 주세요.' }] }) });
-    let j = null; try { j = await r.json(); } catch { j = null; }
-    if (!r.ok) throw httpErr(502, (j && j.error && j.error.message) ? `연결 실패: ${j.error.message}` : `연결 실패(${r.status})`);
-    sendJSON(res, 200, { ok: true, model: j && j.model, text: j && j.content && j.content[0] && j.content[0].text });
+    const keys = allKeys();
+    if (!keys.length) throw httpErr(400, '쓸 키가 없어요. 서버 공용 키(/etc/seoks/secrets.env)를 확인해 주세요.');
+    const tried = [];
+    for (const [name, key] of keys) {
+      const r = await fetch(API_URL, { method: 'POST', headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+        body: JSON.stringify({ model: settings.model, max_tokens: 20, messages: [{ role: 'user', content: '"연결됐어요"라고만 답해 주세요.' }] }) });
+      let j = null; try { j = await r.json(); } catch { j = null; }
+      if (r.ok) { sendJSON(res, 200, { ok: true, via: name, model: j && j.model, text: j && j.content && j.content[0] && j.content[0].text }); return; }
+      tried.push(`${name}: ${(j && j.error && j.error.message) || r.status}`);
+    }
+    throw httpErr(502, `연결 실패: ${tried.join(' / ')}`);
     return;
   }
 
