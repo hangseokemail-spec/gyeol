@@ -1,7 +1,7 @@
 // 미래 엿보기 — 오늘·이번 주·이번 달 [결 3.8]
 import { readGZ, rateGZ, dayGZ, monthGZ, hourSlots, slotIndexNow, seoulYmd, addDays, daysInMonth, seeder, JIEQI_KO, ZHI } from './fortune.js';
 import { zhiLinks } from './sajuDeep.js';
-import { fill, josa } from './util/text.js';
+import { fill, josa, hashStr } from './util/text.js';
 import * as T from './copy/futureText.js';
 import { MONTH_PARA } from './copy/yearText.js';
 
@@ -82,7 +82,7 @@ export function readDay(ctx, ymd, opt = {}) {
   // 생길 수 있는 일 → 그럴 땐
   const events = [];
   const ev = G.events.slice();
-  const evi = (ctx.id + ymd.key).length % ev.length;
+  const evi = hashStr(`${ctx.id}|${ymd.key}|ev`) % ev.length; // 날마다 달라지게(옛 식은 글자 수라 늘 같은 둘만 나왔다)
   events.push(ev[evi], ev[(evi + 1) % ev.length]);
   for (const s of stories.slice(0, 2)) events.push({ what: `${s.ex}`, how: s.how, tag: s.head });
 

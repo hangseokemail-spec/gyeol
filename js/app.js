@@ -433,7 +433,7 @@ async function viewHome(ctx) {
           h('figcaption', { text: s.caption }))))),
       h('ul', { class: 'home-points' },
         h('li', null, h('strong', { text: '종합 결과' }), h('span', { text: '성격 5요인, 16유형 성향, 사주를 겹쳐 보고 많이 가리키는 쪽으로 풀어 드려요. 다른 쪽은 소수 의견으로 알려 드려요.' })),
-        h('li', null, h('strong', { text: '2027년 미리보기' }), h('span', { text: '내년의 기운과 내 성격을 엮어 해 볼 것, 조심할 것, 보강할 것을 짚어 드려요.' })),
+        h('li', null, h('strong', { text: '2027년 미리보기' }), h('span', { text: '2027년의 기운과 내 성격을 엮어 해 볼 것, 조심할 것, 보강할 것을 짚어 드려요.' })),
         h('li', null, h('strong', { text: '관계 유형 분석' }), h('span', { text: '연인, 가족, 친구, 직장 동료, 선후배마다 부딪히는 장면이 달라요. 결과는 나만 봐요.' })),
         h('li', null, h('strong', { text: '원자료는 나만' }), h('span', { text: '응답과 생년월일은 비밀번호를 아는 나만 봐요. 남들에게는 이름과 결과만 보여요.' }))),
       h('p', { class: 'fine', text: '결은 재미로 읽는 자기 이해 놀이예요. 진단이나 상담을 대신하지 않아요.' })));

@@ -154,7 +154,7 @@ async function relay(res, { system, prompt, maxTokens, model }, onDone) {
     throw httpErr(up.status === 401 || up.status === 404 ? 502 : (up.status >= 500 ? 502 : up.status), m, `up${up.status}`);
   }
   res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
-  let text = '', buf = '', usedModel = model;
+  let text = '', buf = '', usedModel = model, stop = '', bad = false;
   const dec = new TextDecoder();
   const reader = up.body.getReader();
   for (;;) {
@@ -170,19 +170,21 @@ async function relay(res, { system, prompt, maxTokens, model }, onDone) {
       try {
         const j = JSON.parse(data);
         if (j.type === 'content_block_delta' && j.delta && j.delta.type === 'text_delta') text += j.delta.text;
+        else if (j.type === 'message_delta' && j.delta && j.delta.stop_reason) stop = j.delta.stop_reason;
+        else if (j.type === 'error') bad = true;
         else if (j.type === 'message_start' && j.message && j.message.model) usedModel = j.message.model;
       } catch { /* 무시 */ }
     }
   }
   res.end();
-  onDone(text, usedModel);
+  onDone(text, usedModel, bad ? '' : stop); // stop이 비면 도중에 끊긴 답
 }
-function sseFromText(res, text, model) {
+function sseFromText(res, text, model, stop) {
   res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
   const ev = (o) => res.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
   ev({ type: 'message_start', message: { model, cached: true } });
   ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
-  ev({ type: 'message_delta', delta: { stop_reason: 'end_turn' } });
+  ev({ type: 'message_delta', delta: { stop_reason: stop || 'end_turn' } });
   ev({ type: 'message_stop' });
   res.end();
 }
@@ -228,7 +230,8 @@ async function route(req, res) {
     const job = { system: system + GUARD, prompt, maxTokens, model: settings.model };
     const useCache = b.cache !== false;
     const cn = useCache ? cacheName(job) : null;
-    if (cn) { const c = cacheGet(cn); if (c && c.text) { sseFromText(res, c.text, c.model); return; } }
+    if (cn) { const c = cacheGet(cn); if (c && c.text && c.stop) { // stop 없는 옛 저장분은 끊긴 글일 수 있어 다시 만든다
+      sseFromText(res, c.text, c.model, c.stop); return; } }
     rollDay();
     const isOwner = OWNER_UIDS.has(u.uid);
     const mine = usage.users[u.uid] || 0;
@@ -236,11 +239,15 @@ async function route(req, res) {
     if (!isOwner && usage.total >= settings.globalDaily) throw httpErr(429, '오늘 AI 풀이가 많이 쓰여서 잠시 쉬어요. 내일 다시 써 주세요.', 'global_limit');
     if (running >= MAX_CONCURRENT) throw httpErr(429, '지금 AI 풀이를 부탁한 사람이 많아요. 잠시 뒤 다시 해 주세요.', 'busy');
     usage.users[u.uid] = mine + 1; usage.total += 1; usageDirty = true;
+    const giveBack = () => { usage.users[u.uid] = Math.max(0, (usage.users[u.uid] || 1) - 1); usage.total = Math.max(0, usage.total - 1); usageDirty = true; };
     running += 1;
     try {
-      await relay(res, job, (text, model) => { if (cn && text.trim()) cachePut(cn, { text, model, at: new Date().toISOString() }); });
+      await relay(res, job, (text, model, stop) => {
+        if (!stop) { giveBack(); return; } // 끊긴 답은 저장하지 않고 횟수도 돌려준다
+        if (cn && text.trim() && (stop === 'end_turn' || stop === 'max_tokens')) cachePut(cn, { text, model, stop, at: new Date().toISOString() });
+      });
     } catch (e) {
-      usage.users[u.uid] = Math.max(0, (usage.users[u.uid] || 1) - 1); usage.total = Math.max(0, usage.total - 1); usageDirty = true;
+      giveBack();
       throw e;
     } finally { running -= 1; }
     return;
