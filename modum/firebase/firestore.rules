@@ -27,6 +27,11 @@ service cloud.firestore {
     function legacyOwner(pid) {
       return signedIn() && request.auth.token.email == pid + '@gyeol.example.com';
     }
+    // 옛 결 길은 owner가 비어 있는 옛 프로필이 남아 있는 결에만(2026-12-22)
+    function legacyDoc(pid) {
+      return legacyOwner(pid) && exists(profilePath(pid))
+        && get(profilePath(pid)).data.get('owner', '') == '';
+    }
     // 이 요청(배치)이 끝난 뒤 기준으로 pid 의 주인인가
     function ownsProfileAfter(pid) {
       return signedIn() && existsAfter(profilePath(pid))
@@ -67,13 +72,13 @@ service cloud.firestore {
 
     // 원자료 (주인만)
     match /raw/{pid} {
-      allow get: if ownsProfile(pid) || legacyOwner(pid);
+      allow get: if ownsProfile(pid) || legacyDoc(pid);
       allow create, update: if ownsProfileAfter(pid)
         && request.resource.data.keys().hasOnly(['data', 'updatedAt'])
         && request.resource.data.data is string
         && request.resource.data.data.size() <= 131072
         && request.resource.data.updatedAt is timestamp;
-      allow delete: if ownsProfile(pid) || legacyOwner(pid);
+      allow delete: if ownsProfile(pid) || legacyDoc(pid);
     }
 
     // 모임 (만들기는 로그인 없이도 — 검사 전에 모임부터 만들 수 있게)
@@ -105,7 +110,7 @@ service cloud.firestore {
           && validNick(request.resource.data.nickname)
           && validCard(request.resource.data.card)
           && request.resource.data.joinedAt is timestamp;
-        allow delete: if ownsProfile(pid) || legacyOwner(pid);
+        allow delete: if ownsProfile(pid) || legacyDoc(pid);
       }
     }
 
