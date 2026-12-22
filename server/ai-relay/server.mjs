@@ -21,7 +21,7 @@ const MAX_BODY = 96 * 1024;
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT || 6);
 const CACHE_MAX_FILES = 4000;
 
-const DEFAULTS = { on: false, model: 'claude-sonnet-5-5', length: 'normal', perUserDaily: 20, globalDaily: 400, maxTokensCap: 4000 };
+const DEFAULTS = { on: false, model: 'claude-sonnet-5-6', length: 'normal', perUserDaily: 20, globalDaily: 400, maxTokensCap: 4000 };
 const LENGTH_TOKENS = { short: 1400, normal: 2600, long: 4000 };
 
 fs.mkdirSync(path.join(DATA, 'cache'), { recursive: true });

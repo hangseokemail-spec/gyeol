@@ -9,9 +9,9 @@ import { h, rich } from './render.js';
 import { hashStr, josa } from './util/text.js';
 
 export const MODELS = [
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', note: '깊이와 속도가 고르게 좋아요 · 추천' },
+  { id: 'claude-sonnet-5-6', label: 'Claude Sonnet 5.6', note: '깊이와 속도가 고르게 좋아요 · 추천' },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', note: '가장 빠르고 요금이 적어요' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', note: '가장 섬세하게 써요 · 조금 느리고 요금이 더 들어요' },
+  { id: 'claude-opus-5-6', label: 'Claude Opus 5.6', note: '가장 섬세하게 써요 · 조금 느리고 요금이 더 들어요' },
   { id: 'claude-fable-5-2', label: 'Claude Fable 5.2', note: '가장 높은 단계 모델 · 요금이 가장 많이 들어요' },
 ];
 export const LENGTHS = {
@@ -353,7 +353,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     const sel = h('select', { class: 'field', 'aria-label': '모델' },
       MODELS.map((m) => h('option', { value: m.id, selected: m.id === cur.model ? true : null, text: m.label })),
       h('option', { value: '__custom', selected: known ? null : true, text: '직접 입력' }));
-    const custom = h('input', { class: 'field', value: known ? '' : cur.model, placeholder: '모델 이름 (예: claude-sonnet-5-5)', spellcheck: 'false', hidden: known ? true : null, 'aria-label': '모델 이름 직접 입력' });
+    const custom = h('input', { class: 'field', value: known ? '' : cur.model, placeholder: '모델 이름 (예: claude-sonnet-5-6)', spellcheck: 'false', hidden: known ? true : null, 'aria-label': '모델 이름 직접 입력' });
     const mnote = h('p', { class: 'ai-mnote' });
     const syncNote = () => { custom.hidden = sel.value !== '__custom'; const m = MODELS.find((x) => x.id === sel.value); mnote.textContent = m ? m.note : '새로 나온 모델이나 다른 이름을 쓸 때 적어요.'; };
     sel.addEventListener('change', syncNote); syncNote();
@@ -418,7 +418,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     const sel = h('select', { class: 'field', 'aria-label': '모델' },
       MODELS.map((m) => h('option', { value: m.id, selected: m.id === s.model ? true : null, text: m.label })),
       h('option', { value: '__custom', selected: known ? null : true, text: '직접 입력' }));
-    const custom = h('input', { class: 'field', value: known ? '' : s.model, placeholder: '모델 이름 (예: claude-sonnet-5-5)', spellcheck: 'false', hidden: known ? true : null, 'aria-label': '모델 이름 직접 입력' });
+    const custom = h('input', { class: 'field', value: known ? '' : s.model, placeholder: '모델 이름 (예: claude-sonnet-5-6)', spellcheck: 'false', hidden: known ? true : null, 'aria-label': '모델 이름 직접 입력' });
     const mnote = h('p', { class: 'ai-mnote' });
     const syncNote = () => {
       custom.hidden = sel.value !== '__custom';
