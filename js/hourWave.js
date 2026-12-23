@@ -4,7 +4,7 @@ import { h } from './render.js';
 const T0 = 5.5, T1 = 23.5, SPAN = 0.7; // 위아래 폭은 날마다 같게
 const num = (s) => { const [a, b] = s.split(':'); return +a + b / 60; };
 const part = (t) => (t < 6 ? '새벽' : t < 9 ? '아침' : t < 12 ? '오전' : t < 18 ? '오후' : t < 21 ? '저녁' : '밤');
-const clock = (t) => { const a = Math.floor(t); return `${a > 12 ? a - 12 : a}시${t % 1 ? ' 반' : ''}`; };
+const clock = (t) => { const a = Math.floor(t); return `${a > 12 ? a - 12 : a}시${t % 1 ? '\u00a0반' : ''}`; };
 const say = (t) => `${part(t)} ${clock(t)}`;
 export const range = (a, b) => `${say(a)}부터 ${part(a) === part(b) ? clock(b) : say(b)}까지`;
 /** 지금 서울 시각(시) */
@@ -80,7 +80,9 @@ export function drawWave(R, w, now) {
     const nx = x(now), ny = y(val(now)), r = small ? 7 : 9;
     o += `<path d="M${nx} ${ny}V${bot}" class="fw-pin"/><circle cx="${nx}" cy="${ny}" r="${r}" class="fw-now"/>`;
     const above = ny - r - 8;
-    text(nx, hits(nx, above, '지금', big) ? Math.min(bot - 6, ny + r + big + 4) : above, '지금', big, 'fw-name');
+    const below = Math.min(bot - 6, ny + r + big + 4);
+    const yy = [above, below].find((v) => !hits(nx, v, '지금', big));
+    if (yy !== undefined) text(nx, yy, '지금', big, 'fw-name'); // 둘 다 막히면 점만 남긴다
   }
   // '보통'은 다른 글자와 겹치지 않는 첫 자리에
   const spot = [0.03, 0.2, 0.35, 0.5, 0.65, 0.8, 0.96].flatMap((u) => [[u, fine + 3], [u, -7]]).find(([u, dy]) => {
