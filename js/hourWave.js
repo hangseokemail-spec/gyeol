@@ -77,9 +77,10 @@ export function drawWave(R, w, now) {
     for (let k = -4; k <= 4; k++) { const t = T0 + (mid + half * k / 4) / w * (T1 - T0); if (t >= T0 && t <= T1) line = Math.min(line, y(val(t))); }
     const lift = small ? 12 : 14;
     let yy = line - lift - (small ? 0 : fine + 6);
+    if (!small && q.cls === 'fw-rest') yy = Math.min(yy, y(0) - 46); // '보통' 선과 파란 선에 닿지 않게
     while (yy > big + 2 && hits(mid, yy, q.name, big)) yy -= 6;
     text(mid, yy, q.name, big, `fw-name ${q.cls}`);
-    if (!small) text(mid, yy + fine + 6, q.label, fine, 'fw-do');
+    if (!small) text(mid, yy + fine + (q.cls === 'fw-rest' ? 8.5 : 6), q.label, fine, 'fw-do');
   }
   if (now !== null && now >= T0 && now <= T1) {
     const nx = x(now), ny = y(val(now)), r = small ? 7 : 9;

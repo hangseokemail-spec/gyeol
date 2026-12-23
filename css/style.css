@@ -832,7 +832,7 @@ select.field {
   background: linear-gradient(126deg, rgba(255, 240, 214, 0.16), rgba(255, 240, 214, 0) 50%, rgba(40, 18, 0, 0.13)), url(../img/wood-olive.jpg) center / 100% 100%, #F2E2CC; background-blend-mode: normal, multiply;
   box-shadow: 0 0 0 1px rgba(40, 24, 10, 0.35), 0 2px 3px rgba(60, 38, 14, 0.28), 0 22px 34px -18px rgba(60, 38, 14, 0.55); }
 .jboard > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.jboard svg { width: 100%; height: 100%; display: block; }
+.jboard > * > svg { width: 100%; height: 100%; display: block; }
 .jboard-art { opacity: 0.2; mix-blend-mode: multiply; pointer-events: none; }
 .jboard-art svg * { stroke: #703E18; }
 .jl, .jl-mine { pointer-events: none; transition: opacity 0.35s; }
@@ -901,14 +901,14 @@ select.field {
 /* 휴대폰: 고를 때와 읽을 때는 나무판을 작게, 새길 때만 크게 */
 @media not all and (orientation: landscape) and (min-width: 1000px) and (min-height: 640px) {
   .page-jeom[data-stage='ask'] .jleft { display: none; }
-  .page-jeom[data-stage='carve'] .jboard { height: min(calc(100dvh - 330px), 620px); margin: 0 auto; }
+  .page-jeom[data-stage='carve'] .jboard { height: auto; width: min(100%, calc((100dvh - 330px) * 0.7314), 454px); margin: 0 auto; }
   .page-jeom[data-stage='carve'] .jright { margin-top: 14px; }
   .page-jeom[data-stage='read'] .jleft { display: grid; grid-template-columns: 116px auto; justify-content: center; align-items: center; gap: 20px; margin-bottom: 18px; }
   .page-jeom[data-stage='read'] .jname { justify-items: start; }
   .page-jeom[data-stage='read'] .jboard { border-radius: 3px; }
 }
 @media (orientation: landscape) and (min-width: 1000px) and (min-height: 640px) {
-  .page-jeom { max-width: none; margin: 0; padding: 0 clamp(28px, 3.6vw, 60px) 0; min-height: calc(100dvh - 90px); display: grid; grid-template-columns: auto 1fr; gap: clamp(28px, 3.6vw, 60px); }
+  .page-jeom { max-width: none; margin: 0; padding: 0 clamp(28px, 3.6vw, 60px) 0; min-height: calc(100dvh - 97px); display: grid; grid-template-columns: auto 1fr; gap: clamp(28px, 3.6vw, 60px); }
   .jleft { position: sticky; top: 64px; align-self: start; height: calc(100dvh - 150px); display: grid; align-content: center; gap: 14px; justify-items: center; }
   .jleft .jboard { height: min(calc(100dvh - 150px), 880px); }
   .page-jeom[data-stage='read'] .jleft .jboard { height: min(calc(100dvh - 260px), 520px); }
@@ -983,3 +983,4 @@ select.field {
 .fmon > summary::after { position: absolute; right: 14px; top: 12px; }
 .page-jeom .jnote { margin-top: 10px; padding: 12px 14px; line-height: 1.5; min-height: 64px; background: var(--paper); resize: none; }
 .jcarve-say { text-wrap: balance; }
+.jcarve-say span { display: inline-block; }

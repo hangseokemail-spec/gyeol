@@ -469,7 +469,8 @@ async function viewHome(ctx) {
 }
 
 // ====================================================================== 결 점 (결 3.13, 본인만) — 마음대로 그린 선이 여섯 줄 괘로 모인다
-const jeomBoard = (card, key = '', strokes = null) => makeBoard({ grain: artFor(card, 400, 547, { animate: false }), key, strokes });
+// 그 사람의 결 무늬는 나뭇결과 같은 세로로 눕혀 판을 덮는다
+const jeomBoard = (card, key = '', strokes = null) => makeBoard({ grain: `<svg viewBox="0 0 400 547" preserveAspectRatio="xMidYMid slice"><g transform="translate(400 0) rotate(90)">${artFor(card, 547, 400, { animate: false }).replace('<svg', '<svg width="547" height="400"')}</g></svg>`, key, strokes });
 const miniHex = (key) => h('span', { class: 'jmini', 'aria-hidden': 'true' }, [...key].reverse().map((c) => h('i', { class: c === '1' ? 'on' : '' })));
 
 async function viewJeom(ctx, sub) {
@@ -566,7 +567,7 @@ async function viewJeom(ctx, sub) {
     const quickBtn = btn('그리지 않고 보기', () => {
       pen.add(spiral()); quick = true; finish();
     }, 'btn-text');
-    const say = h('p', { class: 'jcarve-say', text: '한 줄도 좋아요. 마음 가는 대로 그려 보세요.' });
+    const say = h('p', { class: 'jcarve-say', 'aria-live': 'polite' }, h('span', { text: '한 줄도 좋아요.' }), ' ', h('span', { text: '마음 가는 대로 그려 보세요.' }));
     const more = morePicks(open);
     put(left, board.el);
     put(right, h('div', { class: 'jcarve' },
