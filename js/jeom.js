@@ -1,6 +1,7 @@
 // 결 점 — 마음대로 그린 선으로 주역 64괘로 지금 고민을 돌아보기 [결 3.13]
 // 어느 괘든 나올 기회는 누구에게나 같고, 내 성향은 풀이할 때만 쓴다.
-import { HEX, ASKS, SAY, ACT, ACT_WHY, ME, ME_ORDER, JOIN } from './copy/jeomText.js';
+import { HEX, ASKS, SAY, ACT, ACT_WHY, ME, ME_ORDER, JOIN, JOIN_ONLY } from './copy/jeomText.js';
+import { SAY_TURN } from './copy/jeomMore.js';
 import { hashStr } from './util/text.js';
 
 export const askOf = (id) => ASKS.find((a) => a.id === id) || null;
@@ -47,9 +48,9 @@ export function readJeom(key, q, me = {}) {
   if (!x || !ask) return null;
   const stance = x.turn[ask.id] || x.stance;
   const acts = ACT[ask.id][stance];
-  const pair = SAY[ask.id] && SAY[ask.id][q.why];
+  const pair = SAY_TURN[ask.id] ? (SAY_TURN[`${ask.id}_${q.why}`] || SAY_TURN[ask.id])[stance] : SAY[ask.id] && SAY[ask.id][q.why];
   // 물러서거나 기다리라는 답 옆에 바로 보낼 말을 두지 않는다
-  const hold = stance === 'wait' || (stance === 'close' && ask.id === 'c');
+  const hold = !SAY_TURN[ask.id] && (stance === 'wait' || (stance === 'close' && /^[cp]$/.test(ask.id)));
   return {
     hex: x,
     ask,
@@ -62,7 +63,7 @@ export function readJeom(key, q, me = {}) {
     say: pair ? pair[q.who === 'out' ? 1 : 0] : null,
     sayHead: hold ? '나중에 꺼낼 때 쓸 말' : '이렇게 말해 봐요',
     over: x.over,
-    join: ask.id === 'o' ? null : JOIN[`${me.tone}_${stance}`] || null,
+    join: JOIN_ONLY[ask.id] && !JOIN_ONLY[ask.id].includes(stance) ? null : JOIN[`${me.tone}_${stance}`] || null,
   };
 }
 

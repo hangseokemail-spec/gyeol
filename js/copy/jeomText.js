@@ -1,4 +1,6 @@
-// 결 점 문구 — 주역 64괘 × 여섯 가지 물음 [결 3.13]
+import { MORE, SAY_MORE, ACT_MORE, ACT_WHY_MORE, ME_MORE, ORDER_MORE } from './jeomMore.js';
+
+// 결 점 문구 — 주역 64괘 × 여섯 가지 물음 [결 3.13]. 새 물음 여섯 가지(p m d k g u)의 문구는 jeomMore.js [결 3.15]
 // 한 괘에 아홉 줄: 이름|한자|한 낱말|자세 / 자연의 모습 / 담긴 뜻 / 지나치면
 //   c 연락할까 · s 시작할까 · t 말할까 · w 기다릴까 · h 둘 중 고르기 · o 오늘의 한마디
 // 자세: go 나아감 · soft 부드럽게 · wait 기다림 · fix 고침 · close 마무리
@@ -720,23 +722,33 @@ const TURN = {};
 `3 c=soft h=soft|4 h=wait|5 c=soft|6 c=wait s=wait w=close|7 t=wait|8 w=go|9 c=soft s=go t=close h=go|10 s=wait h=wait|12 c=soft|15 s=go|16 w=soft|20 h=go|21 w=go|22 s=go h=go|23 c=fix|24 s=fix t=go|25 w=soft|26 c=go t=go h=go|27 s=wait t=wait h=go|28 c=go w=go|29 s=soft h=fix|31 c=go s=go w=wait|33 w=soft|34 w=soft|35 w=wait|36 s=go h=soft|38 s=go|39 c=go h=soft|40 s=close t=soft w=close|41 c=fix s=fix|42 t=soft w=soft|44 s=go h=wait|45 w=soft|46 c=soft w=soft|47 c=go s=close w=soft|48 c=go s=fix|50 t=fix w=wait h=soft|51 c=wait s=wait t=wait w=wait|52 t=wait h=wait|53 s=go t=fix w=wait|54 c=wait s=go t=close w=wait|56 s=go h=go|58 s=soft w=soft h=soft|59 c=soft w=soft h=soft|60 c=soft s=go w=wait|61 c=go t=go|62 s=go t=go h=go|63 c=soft|64 w=wait`
   .split('|').forEach((l) => { const [no, ...r] = l.split(' '); TURN[no] = Object.fromEntries(r.map((x) => x.split('='))); });
 export const HEX = {};
+const POSE = { g: 'go', s: 'soft', w: 'wait', f: 'fix', c: 'close' };
+const EXTRA = MORE.trim().split(/\n\n+/);
 RAW.trim().split(/\n\n+/).forEach((b, i) => {
   const [head, img, mean, over, ...ans] = b.split('\n');
   const [name, hanja, word, stance] = head.split('|');
   const says = {};
   for (const l of ans) says[l[0]] = l.slice(2);
+  const turn = { ...TURN[i + 1] };
+  for (const l of EXTRA[i].split('\n')) { says[l[0]] = l.slice(3); turn[l[0]] = POSE[l[1]]; }
   const key = linesOf(name);
-  HEX[key] = { no: i + 1, key, name, hanja, word, stance, img, mean, over, says, turn: TURN[i + 1] || {} };
+  HEX[key] = { no: i + 1, key, name, hanja, word, stance, img, mean, over, says, turn };
 });
 
-/** 여섯 가지 물음. pick = 고르는 한 가지(없어도 됨) */
+/** 열두 가지 물음. picks = 고르는 한 가지(없어도 됨) */
 const WHO = { id: 'who', q: '누구인가요?', opts: [['home', '가족'], ['love', '연인·배우자'], ['friend', '친구'], ['out', '일·학교에서 만난 분']] };
 export const ASKS = [
   { id: 'c', q: '먼저 연락해 볼까요?', short: '연락', picks: [WHO, { id: 'why', q: '어떤 마음인가요?', opts: [['hi', '안부가 궁금해요'], ['hurt', '서운한 걸 풀고 싶어요'], ['sorry', '미안해요'], ['ask', '부탁이 있어요']] }] },
-  { id: 's', q: '지금 시작해도 될까요?', short: '시작', picks: [{ id: 'why', q: '어떤 일인가요?', opts: [['learn', '배우는 일'], ['habit', '습관 만들기'], ['work', '일·공부'], ['play', '취미·모임']] }] },
   { id: 't', q: '솔직하게 말해 볼까요?', short: '말하기', picks: [WHO, { id: 'why', q: '어떤 말인가요?', opts: [['hurt', '서운했던 일'], ['no', '거절'], ['want', '바라는 것'], ['love', '고맙다·좋아한다']] }] },
+  { id: 'p', q: '이 사람과 어떻게 지내면 좋을까요?', short: '사람 사이', picks: [WHO, { id: 'why', q: '요즘 어떤 사이인가요?', opts: [['near', '더 가까워지고 싶어요'], ['clash', '자꾸 부딪혀요'], ['far', '요즘 멀어졌어요'], ['new', '이제 막 알게 됐어요']] }] },
+  { id: 'd', q: '부탁이나 제안을 받아들일까요?', short: '부탁·제안', picks: [WHO, { id: 'why', q: '무엇을 받았나요?', opts: [['help', '도와 달라는 부탁'], ['meet', '모임·약속'], ['role', '새로 맡을 일'], ['team', '같이 하자는 제안']] }] },
+  { id: 's', q: '지금 시작해도 될까요?', short: '시작', picks: [{ id: 'why', q: '어떤 일인가요?', opts: [['learn', '배우는 일'], ['habit', '습관 만들기'], ['work', '일·공부'], ['play', '취미·모임']] }] },
+  { id: 'k', q: '하던 것을 이제 그만둘까요?', short: '그만두기', picks: [{ id: 'why', q: '무엇인가요?', opts: [['learn', '배우던 것'], ['group', '모임·활동'], ['habit', '매일 하던 습관'], ['duty', '맡고 있는 일']] }] },
   { id: 'w', q: '조금 더 기다릴까요?', short: '기다림', picks: [{ id: 'why', q: '무엇을 기다리나요?', opts: [['reply', '답장'], ['result', '결과'], ['heart', '내 마음'], ['chance', '좋은 때']] }] },
+  { id: 'g', q: '중요한 날을 어떻게 맞이할까요?', short: '중요한 날', picks: [{ id: 'why', q: '어떤 날인가요?', opts: [['test', '시험'], ['talk', '발표·면접'], ['meet', '중요한 만남'], ['match', '경기·공연']] }] },
   { id: 'h', q: '둘 중 어느 쪽이 나을까요?', short: '고르기', two: true, picks: [] },
+  { id: 'u', q: '사고 싶은 물건, 살까요?', short: '물건', picks: [{ id: 'why', q: '어떤 물건인가요?', opts: [['me', '나를 위한 것'], ['gift', '선물'], ['hobby', '취미에 쓸 것'], ['home', '집에 둘 것']] }] },
+  { id: 'm', q: '이 마음을 어떻게 달래면 좋을까요?', short: '마음', picks: [{ id: 'why', q: '어떤 마음인가요?', opts: [['worry', '걱정·불안'], ['angry', '화·서운함'], ['regret', '후회'], ['empty', '허전함·외로움']] }] },
   { id: 'o', q: '오늘 내게 필요한 한마디', short: '한마디', picks: [] },
 ];
 
@@ -865,3 +877,12 @@ export const JOIN = {
 
 /** 답을 본 뒤 마음 — 묻기만 하고 대신 정하지 않는다 */
 export const AFTER = [['did', '해 봤어요'], ['wait', '아직 두고 보고 있어요'], ['turn', '마음이 달라졌어요']];
+
+// 새 물음 여섯 가지를 같은 표에 얹는다
+Object.assign(SAY, SAY_MORE);
+Object.assign(ACT, ACT_MORE);
+Object.assign(ACT_WHY, ACT_WHY_MORE);
+Object.assign(ME_ORDER, ORDER_MORE);
+for (const [k, v] of Object.entries(ME_MORE)) Object.assign(ME[k], v);
+/** 오늘의 결과 이어 주는 말이 어울리는 물음과 자세(적지 않은 물음은 모두) */
+export const JOIN_ONLY = { p: ['go'], m: [], d: ['go', 'close'], g: [], u: [], o: [] };

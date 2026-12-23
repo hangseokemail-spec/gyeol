@@ -515,7 +515,7 @@ async function viewJeom(ctx, sub) {
       asks,
       past.length ? h('div', { class: 'jpast' }, h('h3', { class: 'mini-title', text: '지난 결 점' }), h('ul', null, past.slice(0, 6).map(pastRow)),
         past.length > 6 ? h('button', { type: 'button', class: 'btn-text small', text: `모두 보기 (${past.length})`, onclick: () => openPast() }) : null) : null,
-      h('p', { class: 'fine', text: '재미로 돌아보는 점괘예요. 몸이 아프거나 큰돈, 안전이 걸린 일은 믿을 만한 사람과 먼저 이야기해 주세요.' }));
+      h('p', { class: 'fine', text: '재미로 돌아보는 점괘예요. 몸이나 마음이 오래 힘들 때, 큰돈이나 안전, 일자리처럼 되돌리기 어려운 일은 믿을 만한 사람과 먼저 이야기해 주세요.' }));
   }
   const pastRow = (r) => h('li', null, h('button', { type: 'button', class: 'jpast-b', onclick: () => { document.getElementById('sheet')?.remove(); drawRead(r, true); } },
     r.ink && r.ink.length ? h('span', { class: 'jthumb', 'aria-hidden': 'true', svg: thumbSvg(r.ink) }) : miniHex(r.key), h('span', { class: 'jpast-t' }, h('strong', { text: J_HEX[r.key] ? J_HEX[r.key].word : '' }), h('span', { text: qText(r.q) })),
@@ -623,6 +623,7 @@ async function viewJeom(ctx, sub) {
         again && rec.day === t.key && (askOf(rec.q.ask).picks.length || askOf(rec.q.ask).two) ? btn('사정이 달라요 · 다시 그리기', () => { for (const k of Object.keys(q)) delete q[k]; q.ask = rec.q.ask; drawCarve(true); }, 'btn-line btn-sm') : null,
         btn('다른 고민으로', () => { for (const k of Object.keys(q)) delete q[k]; q.ask = null; drawAsk(); }, 'btn-line btn-sm'),
         h('button', { type: 'button', class: 'btn-text small', text: '이 기록 지우기', onclick: () => { dropJeom(m.id, rec.at); toast('지웠어요'); q.ask = null; drawAsk(); } })),
+      rec.q.ask === 'm' ? h('p', { class: 'fine', text: '힘든 마음이 두 주 넘게 이어지면 혼자 두지 말고 믿는 사람이나 상담 전문가와 이야기해 주세요.' }) : null,
       h('p', { class: 'fine', text: '기록은 이 기기에만 남고 다른 사람에게 보이지 않아요.' }));
     if (moving) {
       const now = board.getBoundingClientRect();
