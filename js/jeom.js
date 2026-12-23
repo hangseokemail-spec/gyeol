@@ -18,7 +18,7 @@ export function linesFrom(strokes, now = Date.now()) {
 export function thinStrokes(strokes, max = 220) {
   const n = strokes.reduce((a, k) => a + k.length, 0);
   const step = Math.max(1, Math.ceil(n / max));
-  return strokes.map((k) => k.filter((_, i) => i % step === 0 || i === k.length - 1).map(([x, y]) => [Math.round(x), Math.round(y)])).filter((k) => k.length > 1);
+  return strokes.map((k) => k.filter((_, i) => i % step === 0 || i === k.length - 1).map(([x, y, w = 24]) => [Math.round(x), Math.round(y), Math.round(w)])).filter((k) => k.length > 1);
 }
 
 /** 이 물음에서 가장 눈에 띄는 내 성향 하나 */

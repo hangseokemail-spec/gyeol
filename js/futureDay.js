@@ -146,8 +146,8 @@ export function readDay(ctx, ymd, opt = {}) {
 
   const me = [];
   if (rh) {
-    const bestNames = hours.filter((x) => x.best).map((x) => `${x.from}~${x.to}`);
-    if (bestNames.length) me.push(`${rh.label}인 ${josa(N, '에게')} 오늘 가장 쓰기 좋은 시간은 ${bestNames.join(', ')}이에요. ${rh.type === 'evening' ? '이른 아침엔 몸이 덜 깨 있으니 손에 익은 일부터 하세요.' : rh.type === 'morning' ? '늦은 밤에 떠오른 결정은 내일 아침에 다시 보세요.' : '머리가 가장 잘 도는 때에 어려운 일 하나를 두세요.'}`);
+    // 좋은 시간은 하루의 물결이 말한다. 여기서는 잠 버릇에 맞춘 조언만
+    me.push(`${rh.label}인 ${N}, ${rh.type === 'evening' ? '이른 아침엔 몸이 덜 깨 있으니 손에 익은 일부터 하세요.' : rh.type === 'morning' ? '늦은 밤에 떠오른 결정은 내일 아침에 다시 보세요.' : '머리가 가장 잘 도는 때에 어려운 일 하나를 두세요.'}`);
   }
   const vFit = (a.values || []).find((v) => (T.VALUE_FIT[v] || []).includes(r.group));
   if (vFit) me.push(fill(T.VALUE_DAY[vFit], { N }));
