@@ -1,5 +1,6 @@
 // 결 점의 나무판: 실제 나무 위에 손가락으로 파는 선, 그 선이 여섯 줄로 모이는 움직임 (결 3.13)
-// 나무 바닥은 CSS가 깔고, 여기서는 파인 자국만 그린다. 디자인 기준: 디자인팀 시안(2026-12-23)
+// 손이 움직이는 동안에는 가벼운 선만 긋고, 손을 떼고 나서 파인 자국을 입힌다(그을 때마다 파면 아이패드에서 선이 늦게 따라온다).
+// 디자인 기준: 디자인팀 시안(2026-12-23)
 import { h } from './render.js';
 
 /** 판 좌표. 그림 기록도 이 좌표로 남긴다 */
@@ -18,7 +19,7 @@ let L = null;
 function layersFor(w, ht) {
   if (!L || L.w !== w || L.h !== ht) {
     if (L) for (const c of [L.mask, L.fill, L.under]) c.width = c.height = 0;
-    L = { w, h: ht, mask: layer(w, ht), fill: layer(w, ht), under: layer(w, ht), woody: false, base: false, owner: null };
+    L = { w, h: ht, mask: layer(w, ht), fill: layer(w, ht), under: layer(w, ht), woody: false, base: false };
   }
   if (!L.base || (!L.woody && wood.naturalWidth)) {
     L.base = true;
@@ -66,37 +67,94 @@ function groove(c, x0, x1, row) {
 }
 const drawHex = (c, key) => [...key].forEach((v, i) => (v === '1' ? [[X0, X1]] : [[X0, GAP[0]], [GAP[1], X1]]).forEach(([a, b]) => groove(c, a, b, i)));
 
-/** mask에 그린 모양대로 파인 자국을 얹는다. r = 다시 그릴 자리(화소) */
-function carve(cv, r, lite = false) {
+/** mask에 그린 모양대로 파인 자국을 얹는다. 무거우니 움직이는 동안에는 부르지 않는다 */
+function carve(cv) {
   const { mask, fill, under, w, h: ht } = layersFor(cv.width, cv.height);
-  const [x, y, rw, rh] = r || [0, 0, w, ht];
-  if (rw <= 0 || rh <= 0) return;
   const S = w / JB.w;
   const c = cv.getContext('2d'), f = fill.getContext('2d');
-  const clip = (q) => { q.save(); q.setTransform(1, 0, 0, 1, 0, 0); q.beginPath(); q.rect(x, y, rw, rh); q.clip(); };
-  const paint = (make, alpha = 1) => { clip(f); f.clearRect(x, y, rw, rh); make(f); f.restore(); c.globalAlpha = alpha; c.drawImage(fill, 0, 0); c.globalAlpha = 1; };
-  clip(c);
-  c.clearRect(x, y, rw, rh);
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.clearRect(0, 0, w, ht);
+  const paint = (make, alpha = 1) => { f.globalCompositeOperation = 'source-over'; f.clearRect(0, 0, w, ht); make(f); c.globalAlpha = alpha; c.drawImage(fill, 0, 0); c.globalAlpha = 1; };
   // 아래 모서리에 걸린 빛
-  paint((q) => { q.drawImage(mask, 0, 2.4 * S); q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(255, 243, 220, 0.75)'; q.fillRect(x, y, rw, rh); });
+  paint((q) => { q.drawImage(mask, 0, 2.4 * S); q.globalCompositeOperation = 'source-in'; q.fillStyle = 'rgba(255, 243, 220, 0.75)'; q.fillRect(0, 0, w, ht); });
   // 같은 나무의 짙은 속
   paint((q) => { q.drawImage(mask, 0, 0); q.globalCompositeOperation = 'source-in'; q.drawImage(under, 0, 0); });
   // 위 모서리 안쪽 그림자 세 겹
-  for (const [ox, oy, a] of lite ? [[2, 5, 0.6]] : [[1, 2.5, 0.42], [2, 5, 0.3], [2.5, 8, 0.2]]) {
-    paint((q) => { q.drawImage(mask, 0, 0); q.globalCompositeOperation = 'destination-out'; q.drawImage(mask, ox * S, oy * S); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#2A1404'; q.fillRect(x, y, rw, rh); }, a);
+  for (const [ox, oy, a] of [[1, 2.5, 0.42], [2, 5, 0.3], [2.5, 8, 0.2]]) {
+    paint((q) => { q.drawImage(mask, 0, 0); q.globalCompositeOperation = 'destination-out'; q.drawImage(mask, ox * S, oy * S); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#2A1404'; q.fillRect(0, 0, w, ht); }, a);
   }
-  c.restore();
 }
 /** 모양을 새로 그려 판에 파낸다 */
-function engrave(cv, draw, lite = false) {
+function engrave(cv, draw) {
   const l = layersFor(cv.width, cv.height);
-  l.owner = cv; // 밑그림 판은 함께 쓰므로 누구 그림이 올라 있는지 적어 둔다
   const m = l.mask.getContext('2d');
   m.setTransform(1, 0, 0, 1, 0, 0);
   m.clearRect(0, 0, cv.width, cv.height);
   m.setTransform(cv.width / JB.w, 0, 0, cv.height / JB.h, 0, 0);
   draw(m);
-  carve(cv, null, lite);
+  carve(cv);
+}
+
+// 가벼운 파인 선: 밝은 아래 모서리, 어두운 위 모서리, 속을 차례로 긋는다 [색, 옆으로, 아래로, 가늘게]
+const LIGHT = [['rgba(255, 243, 220, 0.75)', 0, 2.4, 0], ['#3A2010', 0, 0, 0], ['#6B4226', 0.8, 2.6, 5]];
+function lightPath(c, pts, w, [color, ox, oy, thin]) {
+  c.strokeStyle = color;
+  c.lineWidth = Math.max(4, w - thin);
+  c.beginPath();
+  for (const q of pts) c.lineTo(q[0] + ox, q[1] + oy);
+  c.stroke();
+}
+function lightPen(cv) {
+  const c = cv.getContext('2d');
+  c.setTransform(cv.width / JB.w, 0, 0, cv.height / JB.h, 0, 0);
+  c.lineCap = c.lineJoin = 'round';
+  return c;
+}
+/** 방금 늘어난 토막만 긋는다. 속은 앞 토막을 조금 되짚어 이음매를 덮는다 */
+function lightTail(c, s, from) {
+  LIGHT.forEach((look, n) => lightPath(c, s.slice(Math.max(0, from - 1 - n * 3)), s[s.length - 1][2], look));
+}
+/** 조각 여럿을 한 번에. list = [점들, 굵기] */
+function lightAll(cv, list) {
+  const c = lightPen(cv);
+  c.clearRect(0, 0, JB.w, JB.h);
+  for (const look of LIGHT) for (const [pts, w] of list) lightPath(c, pts, w, look);
+}
+
+// 나무 바닥(사진 + 결 무늬 + 빛)은 한 장으로 구워 둔다. 섞기 효과를 화면에 남기면 선을 그을 때마다 바닥까지 다시 섞는다
+let baked = null;
+async function bakeBase(grain, w, ht) {
+  const art = new Image();
+  const ok = await Promise.all([woodReady, new Promise((done) => {
+    art.onload = () => done(true);
+    art.onerror = () => done(false);
+    const box = document.createElement('div');
+    box.innerHTML = grain;
+    const svg = box.querySelector('svg');
+    if (!svg) { done(false); return; }
+    svg.setAttribute('width', w);
+    svg.setAttribute('height', ht);
+    svg.querySelectorAll('*').forEach((n) => { n.style.stroke = '#703E18'; });
+    art.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+  })]);
+  if (!ok[0] || !ok[1]) return null;
+  const cv = layer(w, ht), c = cv.getContext('2d');
+  c.drawImage(wood, 0, 0, w, ht);
+  c.globalCompositeOperation = 'multiply';
+  c.fillStyle = '#F2E2CC';
+  c.fillRect(0, 0, w, ht);
+  c.globalCompositeOperation = 'source-over';
+  const g = c.createLinearGradient(0, 0, w, ht);
+  g.addColorStop(0, 'rgba(255, 240, 214, 0.16)');
+  g.addColorStop(0.5, 'rgba(255, 240, 214, 0)');
+  g.addColorStop(1, 'rgba(40, 18, 0, 0.13)');
+  c.fillStyle = g;
+  c.fillRect(0, 0, w, ht);
+  c.globalCompositeOperation = 'multiply';
+  c.globalAlpha = 0.2;
+  c.drawImage(art, 0, 0, w, ht);
+  baked = { grain, cv };
+  return cv;
 }
 
 /** 나무판. key: 여섯 줄(아래에서 위로), strokes: 내가 그린 그림, grain: 그 사람의 결 무늬(svg 글) */
@@ -104,9 +162,10 @@ export function makeBoard({ grain = '', key = '', strokes = null } = {}) {
   const small = window.innerWidth < 700;
   const scale = small ? 0.75 : 1;
   const face = (cls) => h('canvas', { class: cls, width: JB.w * scale, height: JB.h * scale });
-  const mine = face('jl-mine'), hex = face('jl');
+  const base = face('jboard-base'), mine = face('jl-mine'), hex = face('jl');
+  const art = h('div', { class: 'jboard-art', svg: grain });
   const el = h('div', { class: 'jboard' },
-    h('div', { class: 'jboard-art', svg: grain }), mine, hex);
+    base, art, mine, key ? hex : null);
   el.setAttribute('role', 'img');
   el.setAttribute('aria-label', key ? '여섯 줄 괘가 새겨진 나무판' : '그림을 그리는 나무판');
   const draw = () => {
@@ -115,6 +174,10 @@ export function makeBoard({ grain = '', key = '', strokes = null } = {}) {
   };
   draw();
   const board = { el, mine, hex, redraw: draw };
+  // 굽기 전이나 굽지 못한 때는 CSS가 깐 바닥이 보인다
+  const lay = (cv) => { if (cv) { base.getContext('2d').drawImage(cv, 0, 0); el.classList.add('is-baked'); art.remove(); } };
+  if (baked && baked.grain === grain && baked.cv.width === base.width) lay(baked.cv);
+  else if (grain) bakeBase(grain, base.width, base.height).then(lay);
   if (!wood.naturalWidth) woodReady.then((ok) => { if (ok && el.isConnected) board.redraw(); });
   return board;
 }
@@ -125,53 +188,50 @@ export function drawable(board, onChange) {
   const strokes = [];
   let cur = null, off = false;
   const maxW = () => (el.clientWidth > 420 ? 27 : 36);
-  const S = mine.width / JB.w;
   const all = () => engrave(mine, (m) => strokes.forEach((s) => strokePath(m, s)));
   const pos = (e, b) => [Math.max(6, Math.min(JB.w - 6, (e.clientX - b.left) / b.width * JB.w)), Math.max(6, Math.min(JB.h - 6, (e.clientY - b.top) / b.height * JB.h))];
-  const patch = (from) => { // 방금 그은 자리만 다시 판다
-    const l = layersFor(mine.width, mine.height);
-    if (l.owner !== mine) { all(); return; } // 다른 판의 그림이 남아 있으면 처음부터 다시
-    const m = l.mask.getContext('2d');
-    m.setTransform(S, 0, 0, S, 0, 0);
-    strokePath(m, cur, from);
-    let a = Infinity, b = Infinity, c = 0, d = 0;
-    for (const [x, y] of cur.slice(Math.max(0, from - 1))) { a = Math.min(a, x); b = Math.min(b, y); c = Math.max(c, x); d = Math.max(d, y); }
-    const x = Math.max(0, Math.floor((a - 34) * S)), y = Math.max(0, Math.floor((b - 34) * S));
-    carve(mine, [x, y, Math.min(mine.width, Math.ceil((c + 34) * S)) - x, Math.min(mine.height, Math.ceil((d + 34) * S)) - y]);
-  };
+  // 파인 자국은 손을 떼고 잠깐 쉬면 입힌다. 이어서 그으면 다음 쉴 때로 미룬다
+  let rest = 0, pen = null;
   const end = (e) => {
     if (!cur || e.pointerId !== cur.id) return;
     if (cur.length < 2) strokes.splice(strokes.indexOf(cur), 1);
     cur = null;
+    clearTimeout(rest);
+    rest = setTimeout(() => { if (!cur && !off && el.isConnected) all(); }, 380);
     onChange(strokes, false);
   };
+  // 사파리가 누르고 있는 손가락을 글자 고르기나 화면 밀기로 여기지 않게
+  for (const t of ['touchstart', 'touchmove']) el.addEventListener(t, (e) => { if (!off && e.cancelable) e.preventDefault(); }, { passive: false });
   el.addEventListener('pointerdown', (e) => {
     if (cur && e.isPrimary) end({ pointerId: cur.id }); // 끝났다는 소식을 놓친 획
     if (off || cur || strokes.length >= MAX) return;
     e.preventDefault();
-    const b = el.getBoundingClientRect();
-    cur = [[...pos(e, b), maxW() * 0.8]];
-    cur.id = e.pointerId; cur.t = e.timeStamp; cur.box = `${b.width}|${b.left}`;
+    clearTimeout(rest);
+    const b = el.getBoundingClientRect(), W = maxW();
+    cur = [[...pos(e, b), W * 0.8]];
+    cur.id = e.pointerId; cur.t = e.timeStamp; cur.box = `${b.width}|${b.left}`; cur.max = W;
     strokes.push(cur);
     try { el.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
+    pen = lightPen(mine);
     onChange(strokes, true);
   });
   el.addEventListener('pointermove', (e) => {
     if (!cur || e.pointerId !== cur.id) return;
-    const from = cur.length, b = el.getBoundingClientRect(), W = maxW();
+    const b = el.getBoundingClientRect(); // 첫 획에 단추가 나타나며 판이 움직일 수 있어 매번 본다
     if (cur.box !== `${b.width}|${b.left}`) { end(e); return; } // 그리다 화면을 돌리면 거기서 획을 끝낸다
+    const from = cur.length;
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const v of evs.length ? evs : [e]) {
       const [x, y] = pos(v, b), q = cur[cur.length - 1];
       const d = Math.hypot(x - q[0], y - q[1]);
-      if (d < 4) continue;
+      if (d < 2) continue;
       const speed = d / Math.max(4, v.timeStamp - cur.t);
       cur.t = v.timeStamp;
-      const w = q[2] + (W * (1 - 0.42 * Math.min(1, speed / 3.2)) - q[2]) * 0.22; // 천천히 굵게, 빠르면 가늘게
+      const w = q[2] + (cur.max * (1 - 0.42 * Math.min(1, speed / 3.2)) - q[2]) * 0.22; // 천천히 굵게, 빠르면 가늘게
       const n = Math.ceil(d / 9);
       for (let k = 1; k <= n; k++) cur.push([q[0] + (x - q[0]) * k / n, q[1] + (y - q[1]) * k / n, q[2] + (w - q[2]) * k / n]);
     }
-    if (cur.length > from) patch(from);
+    if (cur.length > from) lightTail(pen, cur, from);
   });
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
@@ -179,9 +239,9 @@ export function drawable(board, onChange) {
   board.redraw = all;
   return {
     strokes,
-    clear() { strokes.length = 0; cur = null; all(); onChange(strokes, false); },
+    clear() { clearTimeout(rest); strokes.length = 0; cur = null; all(); onChange(strokes, false); },
     add(s) { strokes.push(s); all(); },
-    stop() { off = true; cur = null; },
+    stop() { clearTimeout(rest); off = true; cur = null; },
   };
 }
 /** 그리기 어려운 분께 대신 그려 주는 소용돌이 */
@@ -216,7 +276,7 @@ export function piecesOf(strokes) {
   return out.sort((a, b) => b.y - a.y);
 }
 
-/** 조각이 굵기를 지킨 채 제 줄로 간다. 0.3초 머문 뒤 아래 줄부터, 모두 1.72초. 두드리면 바로 끝난다 */
+/** 조각이 굵기를 지킨 채 제 줄로 간다. 0.1초 머문 뒤 아래 줄부터, 모두 1.1초. 두드리면 바로 끝난다 */
 export function settle(board, strokes, key) {
   const { el, mine } = board;
   const P = piecesOf(strokes);
@@ -228,6 +288,7 @@ export function settle(board, strokes, key) {
       const [a, z] = solid ? [X0 + 18, X1 - 18] : k < half ? [X0 + 18, GAP[0] - 18] : [GAP[1] + 18, X1 - 18];
       const n = solid ? row : half, q = solid ? k : k % half, step = (z - a) / n;
       o.row = i;
+      o.w = o.p.reduce((v, q) => v + q[2], 0) / J;
       o.to = o.p.map((_, j) => { const x = a + step * (q + j / (J - 1)); return [x, rowY(i) + wave(x * 0.5, i) * 5, HALF * 1.95]; });
     });
   }
@@ -237,22 +298,19 @@ export function settle(board, strokes, key) {
   el.addEventListener('pointerdown', onTap);
   return new Promise((done) => {
     const t0 = performance.now();
-    let frames = 0, first = 0, lite = false; // 느린 기기에서는 그림자를 한 겹만
     const step = (now) => {
       const t = (now - t0) / 1000;
-      if (t >= 1.72 || skip || !el.isConnected) {
+      if (t >= 1.1 || skip || !el.isConnected) {
         el.removeEventListener('pointerdown', onTap);
         engrave(mine, (m) => drawHex(m, key));
         done();
         return;
       }
-      if (t > 0.3) {
-        if (!frames++) first = now;
-        if (frames === 7 && (now - first) / 6 > 26) lite = true;
-        engrave(mine, (m) => P.forEach((o) => {
-          const k = ease(Math.max(0, Math.min(1, (t - 0.3 - o.row * 0.1) / 0.78)));
-          strokePath(m, o.p.map((p, j) => [0, 1, 2].map((q) => p[q] + (o.to[j][q] - p[q]) * k)));
-        }), lite);
+      if (t > 0.1) {
+        lightAll(mine, P.map((o) => {
+          const k = ease(Math.max(0, Math.min(1, (t - 0.1 - o.row * 0.07) / 0.6)));
+          return [o.p.map((p, j) => [p[0] + (o.to[j][0] - p[0]) * k, p[1] + (o.to[j][1] - p[1]) * k]), o.w + (HALF * 1.95 - o.w) * k];
+        }));
       }
       requestAnimationFrame(step);
     };
