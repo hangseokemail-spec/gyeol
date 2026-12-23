@@ -2,7 +2,7 @@
 // 원자료 사주(네 기둥·용신·대운) + 검사 점수 + 이름 + 맞춤 질문 답 → 한 해 풀이
 import { readGZ, monthGZ, seeder, tojeong, samjae, nameElements, JIEQI_KO, GAN, ZHI } from './fortune.js';
 import { zhiLinks, ganLinks } from './sajuDeep.js';
-import { linkStory, rhythmOf } from './futureDay.js';
+import { linkStory, rhythmOf, lifeOf } from './futureDay.js';
 import { fill, josa } from './util/text.js';
 import * as T from './copy/futureText.js';
 import * as YT from './copy/yearText.js';
@@ -11,6 +11,13 @@ import { TJ144, TJ_SRC, TJ_HAN } from './copy/tojeongText.js';
 const YEAR = 2027, YGZ = '丁未';
 const ML = (m) => `${m}월`;
 const joinM = (ms) => ms.map((x) => `${x}월`).join('·');
+// 사주로 본 한 해와 토정비결이 같은 쪽인지, 다른 쪽인지에 따라 잇는 말을 달리한다
+const TJ_SAME = '옛 점서인 토정비결도 비슷한 이야기를 해요.';
+const TJ_JOIN = {
+  rise: { good: TJ_SAME, mid: '토정비결은 이보다 차분하게 말해요.', hard: '다만 토정비결은 조금 다르게, 서두르지 말라고 해요.' },
+  build: { good: '토정비결은 이보다 더 반가운 이야기를 해요.', mid: TJ_SAME, hard: '토정비결은 여기에 조심하라는 말을 하나 보태요.' },
+  save: { good: '그런데 토정비결은 오히려 반가운 이야기를 해요. 아껴 쓰되 좋은 소식까지 밀어내지는 마세요.', mid: '토정비결은 이보다 한결 편안하게 말해요.', hard: TJ_SAME },
+};
 const P = (text) => ({ type: 'p', text });
 
 function monthsOf(ctx, one) {
@@ -182,7 +189,7 @@ export function year2027(ctx) {
     if (loveHard.length) loveBits.push(fill(love.hard, { HARD: joinM(loveHard) }));
   }
   const dayStory = yStories.find((s) => s.pos === 'day');
-  areas.push({ key: 'career', title: '일·공부', emoji: '💼', text: [B.work, workM.length ? `일 쪽으로 힘이 실리는 달은 ${joinM(workM)}이에요. 발표, 지원, 평가처럼 결과가 드러나는 일은 이 달들에 맞춰 보세요.` : ''] });
+  areas.push({ key: 'career', title: '일·공부', emoji: '💼', text: [B.work, workM.length ? `일 쪽으로 힘이 실리는 달은 ${joinM(workM)}이에요. ${lifeOf(ctx).out === 'plain' ? '신청, 모임, 배우기처럼 날을 정해야 하는 일은' : '발표, 지원, 평가처럼 결과가 드러나는 일은'} 이 달들에 맞춰 보세요.` : ''] });
   areas.push({ key: 'money', title: '돈', emoji: '💰', text: [B.money, moneyM.length ? `돈 흐름이 좋은 달은 ${joinM(moneyM)}이에요.` : '', moneyCare.length ? `${joinM(moneyCare)}에는 나가는 돈이 커지기 쉬우니 큰 지출을 미뤄 두세요.` : ''] });
   areas.push({ key: 'love', title: '사람·사랑', emoji: '🫶', text: [B.people, loveBits.join(' '), dayStory ? `${dayStory.base} ${dayStory.ex} ${dayStory.how}` : ''] });
   const hp = [B.body];
@@ -229,7 +236,7 @@ export function year2027(ctx) {
       subtitle: tx ? TONE_TJ[tx[3]] : null,
       blocks: [
         ...(tx ? [{ type: 'lead', text: tx[2] }, P(TJ_HOW[tx[3]])] : [P(up.text)]),
-        P(YT.TJ_LOW[tj.lower].replace(/^하괘가 \d라 /, '')),
+        P(YT.TJ_LOW[tj.lower].replace(/^하괘가 \d이?라 /, '')),
         { type: 'fold', title: `원문·괘 풀이·계산 보기 (${tj.code}괘)`, blocks: [
           ...(tx ? [{ type: 'p', text: `**${TJ_HAN[tj.code] || ''}** (${tx[0]})` }, P(`풀어 읽으면 — ${tx[1]}`)] : []),
           P(`상괘 ${up.name}. ${up.text}`),
@@ -324,11 +331,10 @@ export function year2027(ctx) {
   if (love) relBits.push(`${love.open} ${loveGood.length ? `${joinM(loveGood)}이 가장 순해요` : '특별히 몰리는 달 없이 고르게 흘러가요'}${loveHard.length ? `. ${joinM(loveHard)}에는 말 한마디를 더 아끼세요` : ''}.`);
   relBits.push(`${B.people.split('. ')[0].replace(/\.$/, '')}.`);
   end.push(relBits.join(' ').replace(/\.\./g, '.'));
-  const bodyEnd = hp.slice(1).filter((t) => !t.includes('처방')).slice(0, 2);
-  if (bodyEnd.length) end.push(`몸으로 보면, ${B.body} ${bodyEnd.join(' ')}`);
+  end.push(bodyCare.length ? `몸은 ${joinM(bodyCare)}에 조금 더 아껴 쓰세요. 이 달에는 약속을 하나 줄이고 잠자는 시간을 먼저 지키면 충분해요.` : '몸은 지금 생활 리듬을 그대로 지키는 것만으로 충분해요.');
   if (tj) {
     const tx = TJ144[tj.code];
-    if (tx) end.push(`옛 점서인 토정비결도 비슷한 이야기를 해요. ${tx[2]} ${YT.TJ_LOW[tj.lower].replace(/^하괘가 \d라 /, '')}`);
+    if (tx) end.push(`${TJ_JOIN[Y.tone][tx[3]]} ${tx[2]} ${YT.TJ_LOW[tj.lower].replace(/^하괘가 \d이?라 /, '')}`);
   }
 
   const mind = [];
