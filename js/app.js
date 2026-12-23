@@ -179,6 +179,11 @@ function page(cls, ...kids) {
   return el;
 }
 
+/** 넓은 가로 화면에서 왼쪽 절반에 까는 결 무늬(첫 화면과 같은 그림). 휴대폰·세로에서는 CSS가 숨김 */
+function sideArt() {
+  return h('div', { class: 'side-art', 'aria-hidden': 'true', svg: drawGyeol(SAMPLES[1], { width: 900, height: 620, dark: isDark(), animate: false }) });
+}
+
 function loading(text = '불러오는 중') {
   page('page-loading', h('div', { class: 'loader', role: 'status' }, h('span', { class: 'loader-line', 'aria-hidden': 'true' }), h('span', { text })));
 }
@@ -1079,7 +1084,7 @@ async function viewStart(ctx) {
 function runFlow(ctx, p, myNick) {
   let pw = '';   // 비밀번호는 저장하지 않고 이 화면 흐름 안에서만 들고 있는다
   const stage = h('div', { class: 'stage' });
-  page('page-start', stage);
+  page('page-start', sideArt(), stage);
   const steps = { name: stepName, birth: stepBirth, q: stepQuestions };
   const next = (step) => {
     p.step = step;
@@ -1111,11 +1116,11 @@ function runFlow(ctx, p, myNick) {
     if (p.room) q.set('room', p.room);
     if (p.with) q.set('with', p.with);
     const loginHref = `#/login${q.toString() ? `?${q}` : ''}`;
-    put(stage, h('div', { class: 'wrap step' },
+    put(stage, h('div', { class: 'wrap step' }, h('div', { class: 'step-lead' },
       legacyBanner(),
       h('p', { class: 'step-count', text: '1 / 3' }),
       h('h1', { class: 'page-title', text: '이름을 알려 주세요' }),
-      h('p', { class: 'muted', text: '사주 풀이에 이름도 함께 읽어요. 모임 사람들에게도 이 이름으로 보이고, 결과에서는 "OOO 님"으로 불러 드려요.' }),
+      h('p', { class: 'muted', text: '사주 풀이에 이름도 함께 읽어요. 모임 사람들에게도 이 이름으로 보이고, 결과에서는 "OOO 님"으로 불러 드려요.' })), h('div', { class: 'step-main' },
       h('label', { class: 'label', for: 'nick', text: '이름' }),
       input,
       myNick ? null : h('div', { class: 'form' },
@@ -1126,7 +1131,7 @@ function runFlow(ctx, p, myNick) {
       myNick ? h('p', { class: 'callout-lite small' }, `지금 이 기기는 ${josa(nim(myNick), '의')} 결을 들고 있어요. 다시 검사하면 새 결과로 바뀌고 링크와 모임은 그대로예요. 다른 사람이라면 `, h('a', { href: '#/me', text: '내 정보' }), '에서 바꿔 주세요.') : null,
       h('div', { class: 'btn-col' }, go2),
       myNick ? null : h('div', { class: 'or-line', text: '또는' }),
-      myNick ? null : linkBtn('이미 해 봤어요 · 불러오기', loginHref, 'btn-line')));
+      myNick ? null : linkBtn('이미 해 봤어요 · 불러오기', loginHref, 'btn-line'))));
     input.focus();
   }
 
@@ -1219,10 +1224,10 @@ function runFlow(ctx, p, myNick) {
       next('q');
     });
 
-    put(stage, h('div', { class: 'wrap step' },
+    put(stage, h('div', { class: 'wrap step' }, h('div', { class: 'step-lead' },
       h('p', { class: 'step-count', text: '2 / 3' }),
       h('h1', { class: 'page-title', text: '언제 태어났어요?' }),
-      h('p', { class: 'muted', text: '사주 풀이와 2027년 미리보기에 꼭 필요해요. 태어난 시각을 모르면 \'시간 몰라요\'에 표시해 주세요. 불러올 때도 이 날짜를 써요.' }),
+      h('p', { class: 'muted', text: '사주 풀이와 2027년 미리보기에 꼭 필요해요. 태어난 시각을 모르면 \'시간 몰라요\'에 표시해 주세요. 불러올 때도 이 날짜를 써요.' })),
       h('div', { class: 'form' },
         h('div', { class: 'row-between' }, calSeg, leapRow),
         leapHint,
@@ -1927,7 +1932,8 @@ async function viewLogin(ctx) {
   const startQ = new URLSearchParams();
   if (room) startQ.set('room', room);
   if (withId) startQ.set('with', withId);
-  page('page-login wrap',
+  page('page-login login-split wrap',
+    sideArt(),
     legacyBanner(),
     h('h1', { class: 'page-title', text: '내 결 불러오기' }),
     h('p', { class: 'muted', text: room ? '혼자 해 둔 결을 불러와서 이 모임에 바로 올려요. 다시 검사하지 않아도 돼요.' : '다른 기기나 카톡 안 브라우저에서 해 둔 결을 불러와요.' }),
