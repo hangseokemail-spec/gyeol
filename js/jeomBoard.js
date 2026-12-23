@@ -118,7 +118,12 @@ function lightAll(cv, list) {
 }
 
 // 나무 바닥(사진 + 결 무늬 + 빛)은 한 장으로 구워 둔다. 섞기 효과를 화면에 남기면 선을 그을 때마다 바닥까지 다시 섞는다
-let baked = null;
+let baked = null, baking = null;
+/** 고민을 고르는 화면에서 이미 굽기 시작하므로 그리는 동안에는 대개 끝나 있다 */
+function prepareBase(grain, w, ht) {
+  if (!baking || baking.grain !== grain || baking.w !== w) baking = { grain, w, job: bakeBase(grain, w, ht) };
+  return baking.job;
+}
 async function bakeBase(grain, w, ht) {
   const art = new Image();
   const ok = await Promise.all([woodReady, new Promise((done) => {
@@ -173,8 +178,8 @@ export function makeBoard({ grain = '', key = '', strokes = null } = {}) {
   // 굽기 전이나 굽지 못한 때는 CSS가 깐 바닥이 보인다
   const lay = (cv) => { if (cv) { base.getContext('2d').drawImage(cv, 0, 0); el.classList.add('is-baked'); art.remove(); } };
   if (baked && baked.grain === grain && baked.cv.width === base.width) lay(baked.cv);
-  else if (grain) bakeBase(grain, base.width, base.height).then(lay);
-  if (!wood.naturalWidth) woodReady.then((ok) => { if (ok && el.isConnected) board.redraw(); });
+  else if (grain) prepareBase(grain, base.width, base.height).then(lay);
+  if (key && !wood.naturalWidth) woodReady.then((ok) => { if (ok && el.isConnected) board.redraw(); });
   return board;
 }
 
@@ -191,19 +196,20 @@ export function drawable(board, onChange) {
   const pen = lightPen(mine), ahead = lightPen(tip);
   let box = null, still = 0;
   const wipe = () => { clearTimeout(still); if (box) { ahead.clearRect(...box); box = null; } };
-  /** 화면은 늘 손보다 한 장면 늦게 나온다. 그만큼 앞을 미리 긋고, 다음 소식이 오면 지운다 */
+  /** 화면은 늘 손보다 한 장면 늦게 나온다. 곧게 움직일 때만 8~12ms 앞을 미리 긋고, 다음 소식이 오면 지운다. 더 길게 잡으면 모서리에서 삐져나온다 */
   const lead = (e, b) => {
-    wipe();
-    const last = cur[cur.length - 1];
-    let to = (e.getPredictedEvents ? e.getPredictedEvents() : []).filter((v) => v.timeStamp - e.timeStamp <= 20).map((v) => pos(v, b));
-    if (!to.length && cur.v) to = [[last[0] + cur.v[0] * 14, last[1] + cur.v[1] * 14]];
-    const far = to.length ? Math.hypot(to[to.length - 1][0] - last[0], to[to.length - 1][1] - last[1]) : 0;
-    if (far < 3 || far > 160) return;
-    const pts = [...cur.slice(-7), ...to.map(([x, y]) => [x, y])];
-    LIGHT.forEach((look, n) => lightPath(ahead, pts.slice(Math.max(0, pts.length - to.length - 1 - n * 3)), last[2], look));
-    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), x = Math.min(...xs) - 30, y = Math.min(...ys) - 30;
-    box = [x, y, Math.max(...xs) + 30 - x, Math.max(...ys) + 30 - y];
-    still = setTimeout(wipe, 45); // 손이 멈추면 앞선 끝을 거둔다
+    const last = cur[cur.length - 1], [vx, vy] = cur.v, speed = Math.hypot(vx, vy), css = b.width / JB.w;
+    if (speed * css < 0.12 || e.timeStamp - cur.t > 8) return;
+    let x = last[0] + vx * 8, y = last[1] + vy * 8;
+    for (const v of e.getPredictedEvents ? e.getPredictedEvents() : []) {
+      const dt = v.timeStamp - e.timeStamp;
+      if (dt > 0 && dt <= 12) [x, y] = pos(v, b);
+    }
+    const dx = x - last[0], dy = y - last[1], d = Math.hypot(dx, dy);
+    if (d * css < 1 || d * css > 12 || dx * vx + dy * vy < 0.94 * d * speed) return;
+    lightPath(ahead, [last, [x, y]], last[2], LIGHT[2]);
+    box = [Math.min(last[0], x) - 30, Math.min(last[1], y) - 30, Math.abs(dx) + 60, Math.abs(dy) + 60];
+    still = setTimeout(wipe, 40); // 손이 멈추면 앞선 끝을 거둔다
   };
   const end = (e) => {
     if (!cur || e.pointerId !== cur.id) return;
@@ -215,37 +221,44 @@ export function drawable(board, onChange) {
   // 사파리가 누르고 있는 손가락을 글자 고르기나 화면 밀기로 여겨 기다리지 않게
   el.addEventListener('touchstart', (e) => { if (!off && e.cancelable) e.preventDefault(); }, { passive: false });
   el.addEventListener('pointerdown', (e) => {
-    if (cur && e.isPrimary) end({ pointerId: cur.id }); // 끝났다는 소식을 놓친 획
+    // 끝났다는 소식을 놓친 획만 끝낸다. 펜으로 긋는 중에 손바닥이 닿은 것은 종류가 달라 그냥 넘긴다
+    if (cur && e.isPrimary && e.pointerType === cur.kind) end({ pointerId: cur.id });
     if (off || cur || strokes.length >= MAX) return;
     e.preventDefault();
     const b = el.getBoundingClientRect(), W = maxW();
     cur = [[...pos(e, b), W * 0.8]];
-    cur.id = e.pointerId; cur.t = e.timeStamp; cur.box = `${b.width}|${b.left}`; cur.max = W;
+    cur.id = e.pointerId; cur.t = e.timeStamp; cur.kind = e.pointerType; cur.wide = b.width; cur.max = W;
     strokes.push(cur);
     lightTail(pen, cur, 1); // 닿는 순간 점부터
     try { el.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
     onChange(strokes, true);
   });
-  el.addEventListener('pointermove', (e) => {
+  const move = (e) => {
     if (!cur || e.pointerId !== cur.id) return;
     const b = el.getBoundingClientRect();
-    if (cur.box !== `${b.width}|${b.left}`) { end(e); return; } // 그리다 화면을 돌리면 거기서 획을 끝낸다
+    if (Math.abs(b.width - cur.wide) > cur.wide * 0.1) { end(e); return; } // 그리다 화면을 돌리면 거기서 획을 끝낸다
+    wipe();
     const from = cur.length;
-    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    const evs = e.type === 'pointermove' && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const v of evs.length ? evs : [e]) {
       const [x, y] = pos(v, b), q = cur[cur.length - 1];
       const d = Math.hypot(x - q[0], y - q[1]);
       if (d < 1) continue;
       const dt = Math.max(4, v.timeStamp - cur.t), speed = d / dt;
       cur.t = v.timeStamp;
+      const was = cur.v || [0, 0], v0 = Math.hypot(...was);
       cur.v = [(x - q[0]) / dt, (y - q[1]) / dt];
+      cur.steady = dt <= 40 && speed > v0 * 0.65 && speed < v0 * 1.5 && cur.v[0] * was[0] + cur.v[1] * was[1] > 0.94 * speed * v0;
       const w = q[2] + (cur.max * (1 - 0.42 * Math.min(1, speed / 3.2)) - q[2]) * 0.22; // 천천히 굵게, 빠르면 가늘게
       const n = Math.ceil(d / 9);
       for (let k = 1; k <= n; k++) cur.push([q[0] + (x - q[0]) * k / n, q[1] + (y - q[1]) * k / n, q[2] + (w - q[2]) * k / n]);
     }
-    if (cur.length > from) { lightTail(pen, cur, from); lead(e, b); }
-  });
-  el.addEventListener('pointerup', end);
+    if (cur.length === from) return;
+    lightTail(pen, cur, from);
+    if (cur.steady && e.type === 'pointermove') lead(e, b);
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('pointerup', (e) => { move(e); end(e); }); // 손을 뗀 자리까지 긋는다
   el.addEventListener('pointercancel', end);
   el.addEventListener('lostpointercapture', end);
   board.redraw = all;

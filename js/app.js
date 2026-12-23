@@ -546,7 +546,8 @@ async function viewJeom(ctx, sub) {
     const pen = drawable(board, (_, down) => { if (down) hint.hidden = true; else sync(); });
     const strokes = pen.strokes;
     const inkLen = () => strokes.reduce((a, k) => a + k.reduce((x, p, i) => (i ? x + Math.hypot(p[0] - k[i - 1][0], p[1] - k[i - 1][1]) : 0), 0), 0);
-    const sync = () => { const ok = inkLen() > 150; doneBtn.hidden = !strokes.length || busy; doneBtn.disabled = !ok || busy; againBtn.hidden = !strokes.length || busy; quickBtn.hidden = !!strokes.length || busy; hint.hidden = !!strokes.length; };
+    let enough = false;
+    const sync = () => { enough = !!strokes.length && (enough || inkLen() > 150); doneBtn.hidden = !strokes.length || busy; doneBtn.disabled = !enough || busy; againBtn.hidden = !strokes.length || busy; quickBtn.hidden = !!strokes.length || busy; hint.hidden = !!strokes.length; };
     const finish = () => {
       if (busy) return;
       busy = true; pen.stop(); sync();

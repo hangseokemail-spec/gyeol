@@ -839,6 +839,7 @@ select.field {
 .jboard-art { opacity: 0.2; mix-blend-mode: multiply; pointer-events: none; }
 .jboard-art svg * { stroke: #703E18; }
 .jl, .jl-mine { pointer-events: none; transition: opacity 0.35s; will-change: transform; }
+.page-jeom[data-stage='carve'] .jl { display: none; }
 .page-jeom[data-stage='read'] .jl-mine { opacity: 0.14; }
 .page-jeom .show-mine .jl-mine { opacity: 1; }
 .page-jeom .show-mine .jl { opacity: 0; }
