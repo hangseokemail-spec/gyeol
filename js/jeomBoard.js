@@ -6,7 +6,7 @@ import { h } from './render.js';
 export const JB = { w: 1024, h: 1400 };
 const X0 = 150, X1 = 874, GAP = [438, 586], HALF = 20;
 const rowY = (i) => JB.h / 2 + (2.5 - i) * 190; // i=0 맨 아래 줄
-const PIECES = 36, J = 12;
+const PIECES = 36, MAX = 60, J = 12; // MAX = 한 판에 그릴 수 있는 획
 
 const wood = new Image();
 const woodReady = new Promise((ok) => { wood.onload = () => ok(true); wood.onerror = () => ok(false); });
@@ -18,9 +18,10 @@ let L = null;
 function layersFor(w, ht) {
   if (!L || L.w !== w || L.h !== ht) {
     if (L) for (const c of [L.mask, L.fill, L.under]) c.width = c.height = 0;
-    L = { w, h: ht, mask: layer(w, ht), fill: layer(w, ht), under: layer(w, ht), woody: false };
+    L = { w, h: ht, mask: layer(w, ht), fill: layer(w, ht), under: layer(w, ht), woody: false, base: false, owner: null };
   }
-  if (!L.woody) {
+  if (!L.base || (!L.woody && wood.naturalWidth)) {
+    L.base = true;
     const u = L.under.getContext('2d');
     u.globalCompositeOperation = 'source-over';
     u.fillStyle = '#F2E2CC';
@@ -66,7 +67,7 @@ function groove(c, x0, x1, row) {
 const drawHex = (c, key) => [...key].forEach((v, i) => (v === '1' ? [[X0, X1]] : [[X0, GAP[0]], [GAP[1], X1]]).forEach(([a, b]) => groove(c, a, b, i)));
 
 /** mask에 그린 모양대로 파인 자국을 얹는다. r = 다시 그릴 자리(화소) */
-function carve(cv, r) {
+function carve(cv, r, lite = false) {
   const { mask, fill, under, w, h: ht } = layersFor(cv.width, cv.height);
   const [x, y, rw, rh] = r || [0, 0, w, ht];
   if (rw <= 0 || rh <= 0) return;
@@ -81,19 +82,21 @@ function carve(cv, r) {
   // 같은 나무의 짙은 속
   paint((q) => { q.drawImage(mask, 0, 0); q.globalCompositeOperation = 'source-in'; q.drawImage(under, 0, 0); });
   // 위 모서리 안쪽 그림자 세 겹
-  for (const [ox, oy, a] of [[1, 2.5, 0.42], [2, 5, 0.3], [2.5, 8, 0.2]]) {
+  for (const [ox, oy, a] of lite ? [[2, 5, 0.6]] : [[1, 2.5, 0.42], [2, 5, 0.3], [2.5, 8, 0.2]]) {
     paint((q) => { q.drawImage(mask, 0, 0); q.globalCompositeOperation = 'destination-out'; q.drawImage(mask, ox * S, oy * S); q.globalCompositeOperation = 'source-in'; q.fillStyle = '#2A1404'; q.fillRect(x, y, rw, rh); }, a);
   }
   c.restore();
 }
 /** 모양을 새로 그려 판에 파낸다 */
-function engrave(cv, draw) {
-  const m = layersFor(cv.width, cv.height).mask.getContext('2d');
+function engrave(cv, draw, lite = false) {
+  const l = layersFor(cv.width, cv.height);
+  l.owner = cv; // 밑그림 판은 함께 쓰므로 누구 그림이 올라 있는지 적어 둔다
+  const m = l.mask.getContext('2d');
   m.setTransform(1, 0, 0, 1, 0, 0);
   m.clearRect(0, 0, cv.width, cv.height);
   m.setTransform(cv.width / JB.w, 0, 0, cv.height / JB.h, 0, 0);
   draw(m);
-  carve(cv);
+  carve(cv, null, lite);
 }
 
 /** 나무판. key: 여섯 줄(아래에서 위로), strokes: 내가 그린 그림, grain: 그 사람의 결 무늬(svg 글) */
@@ -111,8 +114,9 @@ export function makeBoard({ grain = '', key = '', strokes = null } = {}) {
     if (key) engrave(hex, (m) => drawHex(m, key));
   };
   draw();
-  if (!wood.naturalWidth) woodReady.then((ok) => { if (ok && el.isConnected) draw(); });
-  return { el, mine, hex };
+  const board = { el, mine, hex, redraw: draw };
+  if (!wood.naturalWidth) woodReady.then((ok) => { if (ok && el.isConnected) board.redraw(); });
+  return board;
 }
 
 /** 손가락으로 판다. onChange(획 목록)는 획이 늘거나 끝날 때 불린다 */
@@ -125,7 +129,9 @@ export function drawable(board, onChange) {
   const all = () => engrave(mine, (m) => strokes.forEach((s) => strokePath(m, s)));
   const pos = (e, b) => [Math.max(6, Math.min(JB.w - 6, (e.clientX - b.left) / b.width * JB.w)), Math.max(6, Math.min(JB.h - 6, (e.clientY - b.top) / b.height * JB.h))];
   const patch = (from) => { // 방금 그은 자리만 다시 판다
-    const m = layersFor(mine.width, mine.height).mask.getContext('2d');
+    const l = layersFor(mine.width, mine.height);
+    if (l.owner !== mine) { all(); return; } // 다른 판의 그림이 남아 있으면 처음부터 다시
+    const m = l.mask.getContext('2d');
     m.setTransform(S, 0, 0, S, 0, 0);
     strokePath(m, cur, from);
     let a = Infinity, b = Infinity, c = 0, d = 0;
@@ -133,11 +139,19 @@ export function drawable(board, onChange) {
     const x = Math.max(0, Math.floor((a - 34) * S)), y = Math.max(0, Math.floor((b - 34) * S));
     carve(mine, [x, y, Math.min(mine.width, Math.ceil((c + 34) * S)) - x, Math.min(mine.height, Math.ceil((d + 34) * S)) - y]);
   };
+  const end = (e) => {
+    if (!cur || e.pointerId !== cur.id) return;
+    if (cur.length < 2) strokes.splice(strokes.indexOf(cur), 1);
+    cur = null;
+    onChange(strokes, false);
+  };
   el.addEventListener('pointerdown', (e) => {
-    if (off || cur || strokes.length >= 60) return;
+    if (cur && e.isPrimary) end({ pointerId: cur.id }); // 끝났다는 소식을 놓친 획
+    if (off || cur || strokes.length >= MAX) return;
     e.preventDefault();
-    cur = [[...pos(e, el.getBoundingClientRect()), maxW() * 0.8]];
-    cur.id = e.pointerId; cur.t = e.timeStamp;
+    const b = el.getBoundingClientRect();
+    cur = [[...pos(e, b), maxW() * 0.8]];
+    cur.id = e.pointerId; cur.t = e.timeStamp; cur.box = `${b.width}|${b.left}`;
     strokes.push(cur);
     try { el.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
     onChange(strokes, true);
@@ -145,6 +159,7 @@ export function drawable(board, onChange) {
   el.addEventListener('pointermove', (e) => {
     if (!cur || e.pointerId !== cur.id) return;
     const from = cur.length, b = el.getBoundingClientRect(), W = maxW();
+    if (cur.box !== `${b.width}|${b.left}`) { end(e); return; } // 그리다 화면을 돌리면 거기서 획을 끝낸다
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const v of evs.length ? evs : [e]) {
       const [x, y] = pos(v, b), q = cur[cur.length - 1];
@@ -158,15 +173,10 @@ export function drawable(board, onChange) {
     }
     if (cur.length > from) patch(from);
   });
-  const end = (e) => {
-    if (!cur || e.pointerId !== cur.id) return;
-    if (cur.length < 2) strokes.splice(strokes.indexOf(cur), 1);
-    cur = null;
-    onChange(strokes, false);
-  };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
-  if (!wood.naturalWidth) woodReady.then((ok) => { if (ok && el.isConnected) all(); });
+  el.addEventListener('lostpointercapture', end);
+  board.redraw = all;
   return {
     strokes,
     clear() { strokes.length = 0; cur = null; all(); onChange(strokes, false); },
@@ -181,15 +191,16 @@ export function spiral() {
   return out;
 }
 
-/** 그림을 서른여섯 조각으로 나눈다. 따로 그은 획끼리는 잇지 않는다. 아래쪽 조각부터 */
+/** 그림을 서른여섯 조각으로 나눈다(획이 더 많으면 열두 개씩 늘린다). 따로 그은 획끼리는 잇지 않는다. 아래쪽 조각부터 */
 export function piecesOf(strokes) {
   const S = strokes.filter((s) => s.length > 1).map((s) => {
     const at = [0];
     for (let i = 1; i < s.length; i++) at.push(at[i - 1] + Math.hypot(s[i][0] - s[i - 1][0], s[i][1] - s[i - 1][1]));
     return { s, at, len: at[at.length - 1], n: 1 };
-  }).filter((o) => o.len > 0).sort((a, b) => b.len - a.len).slice(0, PIECES);
+  }).filter((o) => o.len > 0).sort((a, b) => b.len - a.len).slice(0, MAX);
   if (!S.length) return [];
-  for (let k = S.length; k < PIECES; k++) S.reduce((a, b) => (b.len / b.n > a.len / a.n ? b : a)).n++;
+  const total = Math.max(PIECES, Math.ceil(S.length / 12) * 12);
+  for (let k = S.length; k < total; k++) S.reduce((a, b) => (b.len / b.n > a.len / a.n ? b : a)).n++;
   const out = [];
   for (const { s, at, len, n } of S) {
     let c = 0;
@@ -209,11 +220,13 @@ export function piecesOf(strokes) {
 export function settle(board, strokes, key) {
   const { el, mine } = board;
   const P = piecesOf(strokes);
+  const row = P.length / 6, half = row / 2;
+  board.redraw = () => {}; // 움직이는 동안에는 다음 장면이 그린다
   for (let i = 0; i < 6; i++) {
     const solid = key[i] === '1';
-    P.slice(i * 6, i * 6 + 6).sort((a, b) => a.x - b.x).forEach((o, k) => {
-      const [a, z] = solid ? [X0 + 18, X1 - 18] : k < 3 ? [X0 + 18, GAP[0] - 18] : [GAP[1] + 18, X1 - 18];
-      const n = solid ? 6 : 3, q = solid ? k : k % 3, step = (z - a) / n;
+    P.slice(i * row, (i + 1) * row).sort((a, b) => a.x - b.x).forEach((o, k) => {
+      const [a, z] = solid ? [X0 + 18, X1 - 18] : k < half ? [X0 + 18, GAP[0] - 18] : [GAP[1] + 18, X1 - 18];
+      const n = solid ? row : half, q = solid ? k : k % half, step = (z - a) / n;
       o.row = i;
       o.to = o.p.map((_, j) => { const x = a + step * (q + j / (J - 1)); return [x, rowY(i) + wave(x * 0.5, i) * 5, HALF * 1.95]; });
     });
@@ -224,6 +237,7 @@ export function settle(board, strokes, key) {
   el.addEventListener('pointerdown', onTap);
   return new Promise((done) => {
     const t0 = performance.now();
+    let frames = 0, first = 0, lite = false; // 느린 기기에서는 그림자를 한 겹만
     const step = (now) => {
       const t = (now - t0) / 1000;
       if (t >= 1.72 || skip || !el.isConnected) {
@@ -233,10 +247,12 @@ export function settle(board, strokes, key) {
         return;
       }
       if (t > 0.3) {
+        if (!frames++) first = now;
+        if (frames === 7 && (now - first) / 6 > 26) lite = true;
         engrave(mine, (m) => P.forEach((o) => {
           const k = ease(Math.max(0, Math.min(1, (t - 0.3 - o.row * 0.1) / 0.78)));
           strokePath(m, o.p.map((p, j) => [0, 1, 2].map((q) => p[q] + (o.to[j][q] - p[q]) * k)));
-        }));
+        }), lite);
       }
       requestAnimationFrame(step);
     };

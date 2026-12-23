@@ -15,21 +15,26 @@ export function readWave(hours, { now = null, save = false } = {}) {
   const H = hours.map((x) => ({ ...x, a: num(x.from), z: num(x.to) }));
   const from = now === null ? T0 : now;
   const all = H.filter((x) => x.best);
-  const left = all.filter((x) => x.z > from).sort((p, q) => q.score - p.score);
-  // 가장 좋은 때와 붙어 있으면 한 덩어리로
+  // 붙어 있는 좋은 때는 시간 차례로 이어 한 덩어리로 보고, 점수가 높은 덩어리부터
   const groups = [];
-  for (const x of left) { const g = groups.find((y) => y.z === x.a || y.a === x.z); if (g) { g.a = Math.min(g.a, x.a); g.z = Math.max(g.z, x.z); } else groups.push({ a: x.a, z: x.z, label: x.label }); }
+  for (const x of all.filter((y) => y.z > from).sort((p, q) => p.a - q.a)) {
+    const g = groups[groups.length - 1];
+    if (g && g.z === x.a) { g.z = x.z; if (x.score > g.score) { g.score = x.score; g.label = x.label; } } else groups.push({ a: x.a, z: x.z, score: x.score, label: x.label });
+  }
+  groups.sort((p, q) => q.score - p.score || p.a - q.a);
+  // 하루에서 가장 좋은 때가 이미 지났으면 '가장'은 남은 시간에만 붙인다
+  const past = groups.length > 0 && Math.max(...all.map((x) => x.score)) - groups[0].score > 0.05;
   const low = H.find((x) => x.worst && x.z > from) || null;
   const top = groups[0];
   const day = now === null ? '이날은' : '오늘은';
   let title, sub = '';
-  if (top && top.a <= from && now !== null) title = save ? `움직일 일은 ${say(top.z)}까지가 나아요` : `지금부터 ${say(top.z)}까지가 가장 좋아요`;
-  else if (top) title = save ? `움직일 일은 ${range(top.a, top.z)}가 나아요` : `${day} ${range(top.a, top.z)}가 가장 좋아요`;
+  if (top && top.a <= from && now !== null) title = save ? `움직일 일은 ${say(top.z)}까지가 나아요` : `지금부터 ${say(top.z)}까지가 ${past ? '남은 시간 중 ' : ''}가장 좋아요`;
+  else if (top) title = save ? `움직일 일은 ${range(top.a, top.z)}가 나아요` : `${past ? '남은 시간 중에는' : day} ${range(top.a, top.z)}가 가장 좋아요`;
   else if (all.length) title = '오늘 좋은 때는 지났어요';
-  else title = `${day} 어느 때나 비슷하게 흘러가요`;
+  else title = `${day} 눈에 띄게 좋은 때가 없어요`;
   if (low) sub = low.a <= from && now !== null ? `${say(low.z)}까지는 쉬어 가세요.` : `${range(low.a, low.z)}는 쉬어 가세요.`;
   else if (!top && all.length) sub = from >= 18 ? '남은 시간은 편히 쉬세요.' : '남은 시간은 평소대로 지내요.';
-  return { H, groups, low, title, sub, save };
+  return { H, groups, low, title, sub, save, past };
 }
 
 export function drawWave(R, w, now) {
@@ -54,7 +59,7 @@ export function drawWave(R, w, now) {
   if (at > T0) o += `<path d="${area(T0, at)}" class="fw-area fw-past"/><path d="${seg(T0, at)}" class="fw-line fw-gone"/>`;
   if (at < T1) o += `<path d="${seg(at, T1)}" class="fw-line"/>`;
   o += `<path d="M0 ${y(0)}H${w}" class="fw-mid"/>`;
-  const zones = [...R.groups.map((g, i) => ({ ...g, cls: 'fw-good', name: R.save ? '나은 때' : i ? '좋은 때' : '가장 좋은 때' })), ...(R.low ? [{ a: R.low.a, z: R.low.z, label: R.low.label, cls: 'fw-rest', name: '쉬어 갈 때' }] : [])];
+  const zones = [...R.groups.map((g, i) => ({ ...g, cls: 'fw-good', name: R.save ? '나은 때' : i || R.past ? '좋은 때' : '가장 좋은 때' })), ...(R.low ? [{ a: R.low.a, z: R.low.z, label: R.low.label, cls: 'fw-rest', name: '쉬어 갈 때' }] : [])];
   for (const q of zones) { const a = Math.max(q.a, at); o += `<path d="${area(a, q.z)}" class="${q.cls} fw-zone"/><path d="${seg(a, q.z)}" class="${q.cls} fw-thick" stroke-width="${small ? 6 : 9}"/>`; }
   const boxes = [];
   const text = (mid, yy, str, size, cls) => {
@@ -101,17 +106,34 @@ export function drawWave(R, w, now) {
 
 /** D = 하루 풀이, isToday면 지금 시각을 함께 */
 export function hourWave(D, isToday, ms = Date.now()) {
-  const now = isToday ? seoulHour(ms) : null;
-  const R = readWave(D.hours, { now, save: D.tone === 'save' });
+  const title = h('h3', { class: 'fw-title' });
+  const sub = h('p', { class: 'fw-sub' });
   const box = h('div', { class: 'fw-box', 'aria-hidden': 'true' });
-  let last = 0;
+  let R, now, last = 0;
+  const read = (at) => {
+    now = isToday ? seoulHour(at) : null;
+    R = readWave(D.hours, { now, save: D.tone === 'save' });
+    title.textContent = R.title;
+    sub.textContent = R.sub;
+    sub.hidden = !R.sub;
+    last = 0;
+  };
   const paint = () => { const w = Math.round(box.clientWidth); if (w && w !== last) { last = w; box.innerHTML = drawWave(R, w, now); } };
+  read(ms);
   if (window.ResizeObserver) new ResizeObserver(paint).observe(box); else setTimeout(paint);
+  // 열어 둔 채 시간이 흐르면 '지금'과 제목도 따라간다. 화면을 떠나거나 날이 바뀌면 멈춘다
+  if (isToday) {
+    const day = Math.floor((ms + 9 * 3600000) / 86400000);
+    const timer = setInterval(() => {
+      const t = Date.now();
+      if (!box.isConnected || Math.floor((t + 9 * 3600000) / 86400000) !== day) { clearInterval(timer); return; }
+      read(t);
+      paint();
+    }, 60000);
+  }
   const mark = (x) => (x.best ? '좋은 때' : x.worst ? '쉬어 갈 때' : x.mine ? '머리 맑은 때' : x.tired ? '덜 깬 때' : x.clash ? '부딪힘' : x.now ? '지금' : '');
   return h('section', { class: 'fwave' },
-    h('h3', { class: 'fw-title', text: R.title }),
-    R.sub ? h('p', { class: 'fw-sub', text: R.sub }) : null,
-    box,
+    title, sub, box,
     h('details', { class: 'b-fold' }, h('summary', { text: '모든 시간 보기' }),
       h('div', { class: 'fhours', role: 'list' }, D.hours.map((x) => h('div', { role: 'listitem', class: `fhour fh-${x.tone}${x.best ? ' fh-best' : ''}${x.worst ? ' fh-worst' : ''}${x.now ? ' fh-now' : ''}` },
         h('span', { class: 'fh-time', text: `${x.from}~${x.to}` }),
