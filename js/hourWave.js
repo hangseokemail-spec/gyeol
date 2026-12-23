@@ -37,9 +37,11 @@ export function readWave(hours, { now = null, save = false } = {}) {
   return { H, groups, low, title, sub, save, past };
 }
 
-export function drawWave(R, w, now) {
-  const small = w < 600, ht = small ? 236 : 260;
-  const top = small ? 48 : 66, bot = ht - 44;
+/** tall을 주면 「오늘」 화면의 물결: 그 높이에 맞추고 선 아래에 나뭇결을 깐다 */
+export function drawWave(R, w, now, tall) {
+  const fit = tall !== undefined;
+  const small = w < 600, ht = fit ? (small ? 200 : Math.max(200, tall)) : small ? 236 : 260;
+  const top = fit ? (small ? 40 : 72) : small ? 48 : 66, bot = ht - (fit ? 36 : 44);
   const x = (t) => (t - T0) / (T1 - T0) * w;
   const y = (v) => (top + bot) / 2 - Math.max(-1, Math.min(1, v / SPAN)) * (bot - top) / 2 * 0.92;
   const pts = R.H.map((o) => [(o.a + o.z) / 2, Math.max(-SPAN, Math.min(SPAN, o.score))]);
@@ -58,6 +60,20 @@ export function drawWave(R, w, now) {
   if (at < T1) o += `<path d="${area(at, T1)}" class="fw-area"/>`;
   if (at > T0) o += `<path d="${area(T0, at)}" class="fw-area fw-past"/><path d="${seg(T0, at)}" class="fw-line fw-gone"/>`;
   if (at < T1) o += `<path d="${seg(at, T1)}" class="fw-line"/>`;
+  if (fit) {
+    const gap = small ? 9 : 13;
+    let grain = '';
+    for (let k = 1; k * gap < bot - top; k++) {
+      let d = '';
+      for (let i = 0; i <= 96; i++) {
+        const t = T0 + (T1 - T0) * i / 96, v = val(t), calm = Math.max(0.25, 1 - k * 0.05);
+        const Y = y(v) + k * gap + (1 - calm) * (y(0) - y(v)) * 0.4 + Math.sin(i / 7 + k * 1.7) * 1.6;
+        d += `${i ? 'L' : 'M'}${x(t).toFixed(1)} ${Y.toFixed(1)}`;
+      }
+      grain += `<path d="${d}" stroke-width="${[1, 1.4, 1, 2.2, 1.2][k % 5]}"/>`;
+    }
+    o += `<clipPath id="fw-under"><path d="${area(T0, T1)}"/></clipPath><g class="fw-grain" clip-path="url(#fw-under)">${grain}</g>`;
+  }
   o += `<path d="M0 ${y(0)}H${w}" class="fw-mid"/>`;
   const zones = [...R.groups.map((g, i) => ({ ...g, cls: 'fw-good', name: R.save ? '나은 때' : i || R.past ? '좋은 때' : '가장 좋은 때' })), ...(R.low ? [{ a: R.low.a, z: R.low.z, label: R.low.label, cls: 'fw-rest', name: '쉬어 갈 때' }] : [])];
   for (const q of zones) { const a = Math.max(q.a, at); o += `<path d="${area(a, q.z)}" class="${q.cls} fw-zone"/><path d="${seg(a, q.z)}" class="${q.cls} fw-thick" stroke-width="${small ? 6 : 9}"/>`; }
@@ -70,7 +86,7 @@ export function drawWave(R, w, now) {
   };
   const hits = (mid, yy, str, size) => { const half = str.length * size * 0.46, cx = Math.max(half, Math.min(w - half, mid)); return boxes.some((b) => cx - half < b[2] + 6 && cx + half > b[0] - 6 && yy - size < b[3] + 2 && yy + 3 > b[1] - 2); };
   for (const q of zones) {
-    const mid = x((Math.max(q.a, at) + q.z) / 2);
+    let mid = x((Math.max(q.a, at) + q.z) / 2);
     const half = q.name.length * big * 0.46;
     // 글자 너비 안에서 선이 가장 높은 곳 바로 위에
     let line = Infinity;
@@ -78,17 +94,43 @@ export function drawWave(R, w, now) {
     const lift = small ? 12 : 14;
     let yy = line - lift - (small ? 0 : fine + 6);
     if (!small && q.cls === 'fw-rest') yy = Math.min(yy, y(0) - 46); // '보통' 선과 파란 선에 닿지 않게
-    while (yy > big + 2 && hits(mid, yy, q.name, big)) yy -= 6;
+    const sub = fine + (q.cls === 'fw-rest' ? 8.5 : 6);
+    if (fit) {
+      // 이름과 아래 설명이 모두 비는 자리: 먼저 위로, 천장에 닿으면 옆으로 조금씩 비켜서
+      const busy = (cx, v) => hits(cx, v, q.name, big) || (!small && hits(cx, v + sub, q.label, fine));
+      const roof = big + 2, tries = [];
+      yy = Math.max(roof, yy);
+      for (const dx of [0, 16, -16, 32, -32, 48, -48, 64, -64, 80, -80, 96, -96]) for (let v = yy; v >= roof; v -= 6) tries.push([mid + dx, v]);
+      [mid, yy] = tries.find(([cx, v]) => !busy(cx, v)) || [mid, yy];
+    } else while (yy > big + 2 && hits(mid, yy, q.name, big)) yy -= 6;
     text(mid, yy, q.name, big, `fw-name ${q.cls}`);
-    if (!small) text(mid, yy + fine + (q.cls === 'fw-rest' ? 8.5 : 6), q.label, fine, 'fw-do');
+    if (!small) text(mid, yy + sub, q.label, fine, 'fw-do');
   }
   if (now !== null && now >= T0 && now <= T1) {
     const nx = x(now), ny = y(val(now)), r = small ? 7 : 9;
     o += `<path d="M${nx} ${ny}V${bot}" class="fw-pin"/><circle cx="${nx}" cy="${ny}" r="${r}" class="fw-now"/>`;
-    const above = ny - r - 8;
-    const below = Math.min(bot - 6, ny + r + big + 4);
-    const yy = [above, below].find((v) => !hits(nx, v, '지금', big));
-    if (yy !== undefined) text(nx, yy, '지금', big, 'fw-name'); // 둘 다 막히면 점만 남긴다
+    if (fit) {
+      // 점 둘레에서 다른 글자, 물결 선, '보통' 선에 닿지 않는 첫 자리에. 없으면 점만 남긴다
+      const half = big * 0.95, thick = small ? 6 : 9;
+      const onLine = (cx, yy) => {
+        for (let k = -6; k <= 6; k++) {
+          const t = T0 + (cx + (half + 6) * k / 6) / w * (T1 - T0);
+          if (t < T0 || t > T1) continue;
+          const Y = y(val(t));
+          if (Y > yy - big - thick && Y < yy + 4 + thick) return true;
+        }
+        return Math.abs(y(0) - (yy - big / 2)) < big / 2 + 3;
+      };
+      const spots = [];
+      for (const far of [0, 10, 22, 36]) spots.push([nx, ny - r - 10 - far], [nx - half - r - 6 - far, ny - 6], [nx - half - r - 6, ny - r - far], [nx + half + r + 6 + far, ny + big + 2], [nx - half - r - 6, ny + big + far], [nx + half + r + 6, ny + big + r + far], [nx + half + r + 6, ny - r - far]);
+      const free = spots.find(([cx, yy]) => cx - half > 0 && cx + half < w && yy < bot - 4 && yy > big && !hits(cx, yy, '지금', big) && !onLine(cx, yy));
+      if (free) text(free[0], free[1], '지금', big, 'fw-name');
+    } else {
+      const above = ny - r - 8;
+      const below = Math.min(bot - 6, ny + r + big + 4);
+      const yy = [above, below].find((v) => !hits(nx, v, '지금', big));
+      if (yy !== undefined) text(nx, yy, '지금', big, 'fw-name'); // 둘 다 막히면 점만 남긴다
+    }
   }
   // '보통'은 다른 글자와 겹치지 않는 첫 자리에
   const spot = [0.03, 0.2, 0.35, 0.5, 0.65, 0.8, 0.96].flatMap((u) => [[u, fine + 3], [u, -7]]).find(([u, dy]) => {
@@ -98,28 +140,29 @@ export function drawWave(R, w, now) {
   if (spot) text(spot[0] * w, y(0) + spot[1], '보통', fine - 1, 'fw-usual');
   o += `<path d="M0 ${bot}H${w}" class="fw-base"/>`;
   const mark = new Set(zones.flatMap((q) => [q.a < at ? null : q.a, q.z]));
-  for (const t of small ? [5.5, 11.5, 15.5, 19.5, 23.5] : [5.5, 7.5, 9.5, 11.5, 13.5, 15.5, 17.5, 19.5, 21.5, 23.5]) {
+  for (const t of small ? (fit ? [5.5, 9.5, 13.5, 17.5, 23.5] : [5.5, 11.5, 15.5, 19.5, 23.5]) : [5.5, 7.5, 9.5, 11.5, 13.5, 15.5, 17.5, 19.5, 21.5, 23.5]) {
     const X = x(t), str = `${String(Math.floor(t)).padStart(2, '0')}:${t % 1 ? '30' : '00'}`;
     o += `<path d="M${X} ${bot}v6" class="fw-base"/><text x="${X}" y="${bot + 26}" text-anchor="${t === T0 ? 'start' : t === T1 ? 'end' : 'middle'}" font-size="${small ? 13 : 15}" class="fw-t${mark.has(t) ? ' on' : ''}">${str}</text>`;
   }
   return `<svg viewBox="0 0 ${w} ${ht}" width="${w}" height="${ht}" fill="none">${o}</svg>`;
 }
 
-/** D = 하루 풀이, isToday면 지금 시각을 함께 */
-export function hourWave(D, isToday, ms = Date.now()) {
-  const title = h('h3', { class: 'fw-title' });
-  const sub = h('p', { class: 'fw-sub' });
+/** 하루 풀이 D의 물결 칸. isToday면 지금 시각을 함께 그리고 제목도 따라간다 */
+function liveWave(D, isToday, ms, title, sub, fit) {
   const box = h('div', { class: 'fw-box', 'aria-hidden': 'true' });
-  let R, now, last = 0;
+  let R, now, last = '';
   const read = (at) => {
     now = isToday ? seoulHour(at) : null;
     R = readWave(D.hours, { now, save: D.tone === 'save' });
-    title.textContent = R.title;
+    title.textContent = fit ? keepWords(R.title) : R.title;
     sub.textContent = R.sub;
     sub.hidden = !R.sub;
-    last = 0;
+    last = '';
   };
-  const paint = () => { const w = Math.round(box.clientWidth); if (w && w !== last) { last = w; box.innerHTML = drawWave(R, w, now); } };
+  const paint = () => {
+    const w = Math.round(box.clientWidth), t = fit ? Math.round(box.clientHeight) : undefined, key = `${w}x${t}`;
+    if (w && key !== last) { last = key; box.innerHTML = drawWave(R, w, now, t); }
+  };
   read(ms);
   if (window.ResizeObserver) new ResizeObserver(paint).observe(box); else setTimeout(paint);
   // 열어 둔 채 시간이 흐르면 '지금'과 제목도 따라간다. 화면을 떠나거나 날이 바뀌면 멈춘다
@@ -132,7 +175,15 @@ export function hourWave(D, isToday, ms = Date.now()) {
       paint();
     }, 60000);
   }
-  const mark = (x) => (x.best ? '좋은 때' : x.worst ? '쉬어 갈 때' : x.mine ? '머리 맑은 때' : x.tired ? '덜 깬 때' : x.clash ? '부딪힘' : x.now ? '지금' : '');
+  return box;
+}
+
+const markOf = (x) => (x.best ? '좋은 때' : x.worst ? '쉬어 갈 때' : x.mine ? '머리 맑은 때' : x.tired ? '덜 깬 때' : x.clash ? '부딪힘' : '');
+
+export function hourWave(D, isToday, ms = Date.now()) {
+  const title = h('h3', { class: 'fw-title' });
+  const sub = h('p', { class: 'fw-sub' });
+  const box = liveWave(D, isToday, ms, title, sub, false);
   return h('section', { class: 'fwave' },
     title, sub, box,
     h('details', { class: 'b-fold' }, h('summary', { text: '모든 시간 보기' }),
@@ -140,5 +191,22 @@ export function hourWave(D, isToday, ms = Date.now()) {
         h('span', { class: 'fh-time', text: `${x.from}~${x.to}` }),
         h('span', { class: 'fh-name', text: x.ko }),
         h('span', { class: 'fh-label', text: x.label }),
-        h('span', { class: 'fh-mark', text: mark(x) }))))));
+        h('span', { class: 'fh-mark', text: markOf(x) || (x.now ? '지금' : '') }))))));
+}
+
+// ── 「오늘」 화면(3.14): 제목, 덧붙임, 물결을 따로 돌려줘 열두 칸 틀에 놓는다
+/** 시각과 한 글자 낱말이 줄 끝에서 떨어지지 않게 묶는다 */
+const keepWords = (t) => t.replace(/ (것|게|수) /g, '\u00a0$1 ').replace(/(새벽|아침|오전|오후|저녁|밤) (?=\d)/g, '$1\u00a0').replace(/시 반/g, '시\u00a0반').replace(/남은 시간 중/g, '남은\u00a0시간\u00a0중').replace(/(^| )(\S) /g, '$1$2\u00a0');
+
+export function todayWave(D, ms = Date.now()) {
+  const title = h('h1', { class: 'g-title' });
+  const sub = h('p', { class: 'g-sub' });
+  return { title, sub, box: liveWave(D, true, ms, title, sub, true) };
+}
+
+export function hourList(D) {
+  return h('ul', { class: 'g-hours' }, D.hours.map((x) => h('li', { class: `${x.best ? 'is-best' : ''}${x.worst ? ' is-worst' : ''}` },
+    h('span', { class: 'g-num', text: `${x.from}~${x.to}` }),
+    h('span', { text: x.label }),
+    h('span', { class: 'g-hmark', text: [x.now ? '지금' : '', markOf(x)].filter(Boolean).join(' · ') }))));
 }
