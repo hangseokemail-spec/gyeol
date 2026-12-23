@@ -985,4 +985,4 @@ select.field {
 .fyear .sec:first-child { margin-top: 0; }
 .fmon > summary { position: relative; padding-right: 40px; }
 .fmon > summary::after { position: absolute; right: 14px; top: 12px; }
-.page-jeom .jnote { margin-top: 10px; padding: 12px 14px; line-height: 1.5; }
+.page-jeom .jnote { margin-top: 10px; padding: 12px 14px; line-height: 1.5; min-height: 64px; background: var(--paper); resize: none; }
