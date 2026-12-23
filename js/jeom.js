@@ -1,14 +1,24 @@
-// 결 점 — 여섯 줄을 그어 주역 64괘로 지금 고민을 돌아보기 [결 3.13]
-// 뽑는 일은 누구에게나 똑같이 반반이고, 내 성향은 풀이할 때만 쓴다.
+// 결 점 — 마음대로 그린 선으로 주역 64괘로 지금 고민을 돌아보기 [결 3.13]
+// 어느 괘든 나올 기회는 누구에게나 같고, 내 성향은 풀이할 때만 쓴다.
 import { HEX, ASKS, SAY, ACT, ACT_WHY, ME, ME_ORDER, JOIN } from './copy/jeomText.js';
 import { hashStr } from './util/text.js';
 
 export const askOf = (id) => ASKS.find((a) => a.id === id) || null;
 
-/** 한 줄 뽑기: 1 이어진 결, 0 열린 결 */
-export function drawLine() {
-  const c = globalThis.crypto;
-  return c && c.getRandomValues ? c.getRandomValues(new Uint8Array(1))[0] & 1 : (Math.random() < 0.5 ? 1 : 0);
+/** 그린 선 → 여섯 줄. 그린 자리와 때를 섞어 정하므로 같은 그림을 두 번 그려도 다르고, 어느 괘든 나올 기회가 같다 */
+export function linesFrom(strokes, now = Date.now()) {
+  let s = `${now}|${typeof performance === 'object' ? performance.now() : 0}|`;
+  for (const k of strokes) for (const [x, y] of k) s += `${Math.round(x * 10)},${Math.round(y * 10)};`;
+  let out = '';
+  for (let i = 0; i < 6; i++) out += String((hashStr(`${i}|${s}`) >>> 9) & 1);
+  return out;
+}
+
+/** 기록에 남길 만큼만 솎은 그림 */
+export function thinStrokes(strokes, max = 220) {
+  const n = strokes.reduce((a, k) => a + k.length, 0);
+  const step = Math.max(1, Math.ceil(n / max));
+  return strokes.map((k) => k.filter((_, i) => i % step === 0 || i === k.length - 1).map(([x, y]) => [Math.round(x), Math.round(y)])).filter((k) => k.length > 1);
 }
 
 /** 이 물음에서 가장 눈에 띄는 내 성향 하나 */

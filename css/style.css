@@ -834,11 +834,14 @@ select.field {
 .jboard svg { width: 100%; height: 100%; display: block; }
 .jboard-art { opacity: 0.24; mix-blend-mode: multiply; }
 .jl { stroke: #4A2D12; }
-.jl-wait { stroke: rgba(74, 45, 18, 0.3); stroke-width: 2.5; stroke-dasharray: 1 11; }
-.jl-next { stroke: rgba(74, 45, 18, 0.85); stroke-width: 4; }
-.jl-trace { stroke: #4A2D12; stroke-width: 7; opacity: 0.55; }
-.jl-new { animation: jset 0.45s ease-out; }
-@keyframes jset { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: none; } }
+.jl-mine { stroke: #4A2D12; }
+.page-jeom[data-stage='read'] .jl-mine { opacity: 0.2; }
+.jhint { inset: 0; margin: 0; display: grid; place-items: center; font-family: var(--serif); font-size: 21px; color: rgba(74, 45, 18, 0.55); pointer-events: none; }
+.page-jeom[data-stage='carve'] .jboard { cursor: crosshair; }
+.page-jeom[data-settling] .jright { opacity: 0; transition: opacity 0.4s; pointer-events: none; }
+.jcarve-sub { margin: -6px 0 0; color: var(--ink-2); }
+.jthumb { width: 40px; height: 44px; border-radius: 8px; background: linear-gradient(168deg, #EBD3A8, #CFA970); overflow: hidden; }
+.jthumb svg { width: 100%; height: 100%; display: block; stroke: #4A2D12; }
 .jdone::after { content: ''; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 247, 220, 0.75) 50%, transparent 65%); background-size: 260% 100%; animation: jglow 1s ease-in-out both; }
 @keyframes jglow { from { background-position: 130% 0; } to { background-position: -40% 0; } }
 .jtitle { font-family: var(--serif); font-size: 23px; line-height: 1.4; margin: 0 0 14px; }
@@ -857,7 +860,7 @@ select.field {
 .jpast ul, ul.jpast { list-style: none; padding: 0; }
 .jpast ul { margin: 0; }
 .jpast li { border-top: 1px solid var(--line); }
-.jpast-b { width: 100%; display: grid; grid-template-columns: 26px 1fr auto; gap: 14px; align-items: center; padding: 10px 2px; background: none; border: 0; color: var(--ink); text-align: left; min-height: 56px; }
+.jpast-b { width: 100%; display: grid; grid-template-columns: 40px 1fr auto; gap: 14px; align-items: center; padding: 10px 2px; background: none; border: 0; color: var(--ink); text-align: left; min-height: 56px; }
 .jpast-t { display: grid; font-size: 14.5px; color: var(--ink-2); line-height: 1.45; }
 .jpast-t strong { font-family: var(--serif); font-size: 16px; color: var(--ink); }
 .jpast-d { font-size: 13px; color: var(--ink-3); }
@@ -869,10 +872,7 @@ select.field {
 .jq span { color: var(--ink-3); font-size: 14px; }
 .jcarve { text-align: center; }
 .jcarve .jq { justify-content: center; }
-.jcarve-say { font-family: var(--serif); font-size: 21px; line-height: 1.5; margin: 12px 0; min-height: 3em; display: grid; place-items: center; word-break: keep-all; }
-.jcount { display: flex; gap: 8px; justify-content: center; }
-.jcount i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--el-deep); }
-.jcount i.on { background: var(--el-deep); }
+.jcarve-say { font-family: var(--serif); font-size: 21px; line-height: 1.5; margin: 12px 0; word-break: keep-all; }
 .jname { display: grid; justify-items: center; line-height: 1.4; }
 .jname strong { font-family: var(--serif); font-size: 22px; }
 .jname span { color: var(--ink-3); font-size: 14px; }
@@ -912,7 +912,8 @@ select.field {
   .jchips .fq-opt { min-height: 50px; padding: 8px 20px; font-size: 17px; }
   .jcarve-say { font-size: 34px; margin: 24px 0; }
   .jcarve .jq strong { font-size: 24px; }
-  .jcount i { width: 13px; height: 13px; }
+  .jcarve-sub { font-size: 19px; }
+  .jhint { font-size: 27px; }
   .jcarve .jgo { max-width: 440px; margin: 34px auto 0; }
   .janswer { font-size: clamp(34px, 3.1vw, 42px); margin: 4px 0 18px; }
   .jrows { grid-template-columns: 1fr 1fr; column-gap: 32px; }
@@ -920,7 +921,7 @@ select.field {
   .jrow-v { font-size: 18px; }
   .jsay .jrow-v { font-size: 19px; }
 }
-@media (prefers-reduced-motion: reduce) { .jl-new, .jdone::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) {   .jdone::after { animation: none; } }
 
 /* ---------------------------------------------------------------- 미래 엿보기: 하루의 물결과 넓은 화면 (3.13) */
 .fwave { margin-top: 18px; }

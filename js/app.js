@@ -21,7 +21,7 @@ import { year2027 } from './year2027.js';
 import { ASK as T_ASK, ASK_INTRO as T_ASK_INTRO, HOUR_NOTE as T_HOUR_NOTE, ASK_RHYTHM as T_ASK_R, ASK_VS as T_ASK_VS, ASK_INTRO2 as T_ASK_INTRO2, VALUES as T_VALUES, STRENGTHS as T_STRS } from './copy/futureText.js';
 import { rhythmOf } from './futureDay.js';
 import { GAN as S_GAN, ZHI as S_ZHI } from './saju.js';
-import { askOf, drawLine, readJeom, loadJeom, putJeom, dropJeom, sameAsk } from './jeom.js';
+import { askOf, linesFrom, thinStrokes, readJeom, loadJeom, putJeom, dropJeom, sameAsk } from './jeom.js';
 import { ASKS as J_ASKS, FEEL as J_FEEL, AFTER as J_AFTER, HEX as J_HEX } from './copy/jeomText.js';
 import { groupReport } from './reportGroup.js';
 import { h, rich, renderSections, renderBlock, renderCards, compactSection, autoSummary } from './render.js';
@@ -466,34 +466,75 @@ async function viewHome(ctx) {
   }
 }
 
-// ====================================================================== 결 점 (결 3.13, 본인만) — 여섯 줄을 새겨 지금 고민을 돌아보기
+// ====================================================================== 결 점 (결 3.13, 본인만) — 마음대로 그린 선이 여섯 줄 괘로 모인다
 const JB = { w: 400, h: 440, x0: 56, x1: 344, y: (i) => 372 - i * 61 }; // i=0 맨 아래 줄
-/** 결 한 줄: 이어진 결은 그대로 지나가고, 열린 결은 가운데가 옹이처럼 벌어진다 */
-function grainLine(i, solid) {
+/** 결 한 줄을 이루는 열 가닥(왼쪽 다섯, 오른쪽 다섯). 이어진 결은 가운데서 만나고, 열린 결은 옹이처럼 벌어진다 */
+const J_SEG = 14;
+function strandsOf(i, solid) {
   const y = JB.y(i);
   const mid = (JB.x0 + JB.x1) / 2;
-  let d = '';
-  for (let k = -2; k <= 2; k++) {
-    const yy = y + k * 5.2;
+  const out = [];
+  for (const side of [0, 1]) for (let k = -2; k <= 2; k++) {
+    const outer = side ? JB.x1 - Math.abs(k) * 7 : JB.x0 + Math.abs(k) * 7;
+    const inner = solid ? mid : (side ? mid + 27 + Math.abs(k) * 3 : mid - 27 - Math.abs(k) * 3);
     const wob = ((i * 7 + k * 3) % 5) - 2;
-    if (solid) d += `<path d="M${JB.x0 + Math.abs(k) * 7} ${yy}C${JB.x0 + 90} ${yy + wob} ${mid - 40} ${yy - wob} ${mid} ${yy}S${JB.x1 - 90} ${yy + wob} ${JB.x1 - Math.abs(k) * 7} ${yy}" stroke-width="${k ? 2.6 : 3.8}"/>`;
-    else {
-      const e = 27 + Math.abs(k) * 3;
-      d += `<path d="M${JB.x0 + Math.abs(k) * 7} ${yy}C${JB.x0 + 40} ${yy + wob} ${mid - e - 34} ${yy} ${mid - e} ${y + k * 2.2}" stroke-width="${k ? 2.6 : 3.8}"/>`;
-      d += `<path d="M${JB.x1 - Math.abs(k) * 7} ${yy}C${JB.x1 - 40} ${yy + wob} ${mid + e + 34} ${yy} ${mid + e} ${y + k * 2.2}" stroke-width="${k ? 2.6 : 3.8}"/>`;
+    const pts = [];
+    for (let j = 0; j < J_SEG; j++) {
+      const u = j / (J_SEG - 1);
+      const x = side ? inner + (outer - inner) * u : outer + (inner - outer) * u;
+      const near = side ? 1 - u : u; // 1 = 가운데
+      const yy = y + k * (solid ? 5.2 : 5.2 - 3 * near * near) + Math.sin(u * Math.PI) * wob * 0.8;
+      pts.push([x, yy]);
     }
+    out.push({ pts, w: k ? 2.6 : 3.8 });
   }
-  return d;
+  return out;
 }
-/** 나무판. lines: '1'·'0'이 아래에서 위로 */
-function jeomBoard(card, lines) {
+const pathOf = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
+/** 손으로 그은 선을 나뭇결 다섯 가닥으로 */
+const inkOf = (strokes) => [-2, -1, 0, 1, 2].map((k) => `<path transform="translate(${k * 1.2} ${k * 3.6})" stroke-width="${k ? 2.2 : 3.2}" d="${strokes.map(pathOf).join('')}"/>`).join('');
+/** 나무판. key: 여섯 줄(아래에서 위로), strokes: 내가 그린 그림 */
+function jeomBoard(card, key = '', strokes = null) {
   const art = artFor(card, 400, 440, { animate: false });
-  const marks = [0, 1, 2, 3, 4, 5].map((i) => (i < lines.length
-    ? `<g class="jl jl-on" data-i="${i}">${grainLine(i, lines[i] === '1')}</g>`
-    : `<path class="jl-wait${i === lines.length ? ' jl-next' : ''}" d="M${JB.x0} ${JB.y(i)}H${JB.x1}"/>`)).join('');
+  const lines = [...key].map((c, i) => strandsOf(i, c === '1').map((s) => `<path stroke-width="${s.w}" d="${pathOf(s.pts)}"/>`).join('')).join('');
   return h('div', { class: 'jboard' },
     h('div', { class: 'jboard-art', 'aria-hidden': 'true', svg: art }),
-    h('div', { class: 'jboard-ink', 'aria-hidden': 'true', svg: `<svg viewBox="0 0 ${JB.w} ${JB.h}" fill="none" stroke-linecap="round">${marks}<path class="jl-trace" d=""/></svg>` }));
+    h('div', { class: 'jboard-ink', 'aria-hidden': 'true', svg: `<svg viewBox="0 0 ${JB.w} ${JB.h}" fill="none" stroke-linecap="round" stroke-linejoin="round"><g class="jl-mine">${strokes ? inkOf(strokes) : ''}</g><g class="jl">${lines}</g></svg>` }));
+}
+/** 그린 선을 예순 토막으로 나누어 여섯 줄로 흘려보낸다 */
+function settleInk(board, strokes, key, ms = 1900) {
+  const pts = [];
+  strokes.forEach((k) => { for (let i = 1; i < k.length; i++) { const [a, b] = [k[i - 1], k[i]]; const n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 2)); for (let j = 0; j < n; j++) pts.push([a[0] + (b[0] - a[0]) * j / n, a[1] + (b[1] - a[1]) * j / n]); } });
+  const at = (u) => pts[Math.min(pts.length - 1, Math.max(0, Math.round(u * (pts.length - 1))))];
+  const segs = [];
+  for (let s = 0; s < 60; s++) {
+    const p = [];
+    for (let j = 0; j < J_SEG; j++) p.push(at((s + j / (J_SEG - 1)) / 60));
+    if (p[0][0] > p[J_SEG - 1][0]) p.reverse();
+    segs.push({ p, x: p.reduce((a, q) => a + q[0], 0), y: p.reduce((a, q) => a + q[1], 0) });
+  }
+  segs.sort((a, b) => b.y - a.y); // 아래쪽 토막이 아래 줄로
+  const jobs = [];
+  for (let i = 0; i < 6; i++) {
+    const row = segs.slice(i * 10, i * 10 + 10).sort((a, b) => a.x - b.x);
+    strandsOf(i, key[i] === '1').forEach((t, n) => jobs.push({ from: row[n].p, to: t.pts, w: t.w, wait: i * 0.06 + (n % 5) * 0.015 }));
+  }
+  const g = board.querySelector('.jl');
+  board.querySelector('.jl-mine').replaceChildren();
+  const els = jobs.map((j) => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'path'); e.setAttribute('stroke-width', j.w); g.append(e); return e; });
+  const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - ((-2 * t + 2) ** 3) / 2);
+  return new Promise((done) => {
+    const t0 = performance.now();
+    const step = (now) => {
+      const T = Math.min(1, (now - t0) / ms);
+      jobs.forEach((j, n) => {
+        const t = ease(Math.min(1, Math.max(0, (T - j.wait) / (1 - 0.36))));
+        els[n].setAttribute('d', pathOf(j.from.map((a, q) => [a[0] + (j.to[q][0] - a[0]) * t, a[1] + (j.to[q][1] - a[1]) * t + Math.sin(t * Math.PI) * 14 * Math.sin(q * 0.5 + n)])));
+      });
+      if (T < 1) requestAnimationFrame(step); else done();
+    };
+    requestAnimationFrame(step);
+  });
 }
 const miniHex = (key) => h('span', { class: 'jmini', 'aria-hidden': 'true' }, [...key].reverse().map((c) => h('i', { class: c === '1' ? 'on' : '' })));
 
@@ -526,9 +567,9 @@ async function viewJeom(ctx, sub) {
   // ── 1. 물음 고르기
   function drawAsk() {
     stage('ask');
-    put(left, jeomBoard(card, ''));
+    put(left, jeomBoard(card));
     const box = h('div', { class: 'jpicks' });
-    const goBtn = btn('나뭇결 새기러 가기', () => {
+    const goBtn = btn('그리러 가기', () => {
       const old = loadJeom(m.id).find((r) => sameAsk(r, q, t.key));
       if (old) drawRead(old, true); else drawCarve();
     }, 'btn-ink btn-go');
@@ -555,64 +596,59 @@ async function viewJeom(ctx, sub) {
       h('p', { class: 'fine', text: '재미로 돌아보는 점괘예요. 몸이 아프거나 큰돈, 안전이 걸린 일은 믿을 만한 사람과 먼저 이야기해 주세요.' }));
   }
   const pastRow = (r) => h('li', null, h('button', { type: 'button', class: 'jpast-b', onclick: () => { document.getElementById('sheet')?.remove(); drawRead(r, true); } },
-    miniHex(r.key), h('span', { class: 'jpast-t' }, h('strong', { text: J_HEX[r.key] ? J_HEX[r.key].word : '' }), h('span', { text: qText(r.q) })),
+    r.ink && r.ink.length ? h('span', { class: 'jthumb', 'aria-hidden': 'true', svg: `<svg viewBox="0 0 ${JB.w} ${JB.h}" fill="none" stroke-linecap="round"><path stroke-width="15" d="${r.ink.map(pathOf).join('')}"/></svg>` }) : miniHex(r.key), h('span', { class: 'jpast-t' }, h('strong', { text: J_HEX[r.key] ? J_HEX[r.key].word : '' }), h('span', { text: qText(r.q) })),
     h('span', { class: 'jpast-d', text: r.day === t.key ? '오늘' : r.day.slice(5).replace('-', '/') })));
   function openPast() { openSheet('지난 결 점', h('ul', { class: 'jpast jpast-all' }, loadJeom(m.id).map(pastRow))); }
 
-  // ── 2. 여섯 줄 새기기
+  // ── 2. 마음대로 그리기 (한 번)
   function drawCarve() {
     stage('carve');
-    let lines = '';
-    let busy = false;
-    const say = h('p', { class: 'jcarve-say', role: 'status', 'aria-live': 'polite' });
-    const count = h('div', { class: 'jcount', 'aria-hidden': 'true' });
-    const words = ['떠오르는 사람이나 일을 생각하며 한 줄 그어 보세요', '그 일을 처음 떠올린 때는 언제였나요?', '가장 마음에 걸리는 건 무엇인가요?', '사실은 어떻게 되면 좋겠어요?', '거의 다 왔어요. 숨을 한 번 내쉬고요', '마지막 한 줄이에요'];
-    let board, trace;
-    const mount = () => {
-      board = jeomBoard(card, lines);
-      trace = board.querySelector('.jl-trace');
-      const last = board.querySelector(`.jl-on[data-i="${lines.length - 1}"]`);
-      if (last && !reduceMotion()) last.classList.add('jl-new');
-      put(left, board);
-      if (lines.length < 6) bindDrag();
-      put(count, [0, 1, 2, 3, 4, 5].map((i) => h('i', { class: i < lines.length ? 'on' : '' })));
-      say.textContent = lines.length < 6 ? words[lines.length] : '여섯 줄을 다 새겼어요';
-    };
-    const add = () => {
-      if (busy || lines.length >= 6) return;
-      lines += String(drawLine());
-      mount();
-      if (lines.length === 6) finish();
-    };
+    const strokes = [];
+    let cur = null, busy = false;
+    const board = jeomBoard(card);
+    const hint = h('p', { class: 'jhint', 'aria-hidden': 'true', text: '여기에 그려요' });
+    board.append(hint);
+    const mine = board.querySelector('.jl-mine');
+    const paint = () => { mine.innerHTML = inkOf(strokes); };
+    const inkLen = () => strokes.reduce((a, k) => a + k.reduce((x, p, i) => (i ? x + Math.hypot(p[0] - k[i - 1][0], p[1] - k[i - 1][1]) : 0), 0), 0);
+    const sync = () => { const ok = inkLen() > 60; doneBtn.disabled = !ok || busy; againBtn.hidden = !strokes.length || busy; quickBtn.hidden = !!strokes.length || busy; hint.hidden = !!strokes.length; };
+    const pos = (e) => { const b = board.getBoundingClientRect(); return [Math.max(4, Math.min(JB.w - 4, (e.clientX - b.left) / b.width * JB.w)), Math.max(4, Math.min(JB.h - 4, (e.clientY - b.top) / b.height * JB.h))]; };
+    board.addEventListener('pointerdown', (e) => { if (busy || cur || strokes.length > 60) return; e.preventDefault(); cur = [pos(e)]; cur.id = e.pointerId; strokes.push(cur); try { board.setPointerCapture(e.pointerId); } catch { /* 무시 */ } sync(); });
+    board.addEventListener('pointermove', (e) => {
+      if (!cur || e.pointerId !== cur.id) return;
+      for (const x of (e.getCoalescedEvents ? e.getCoalescedEvents() : []).concat(e)) { const p = pos(x); const l = cur[cur.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 2) cur.push(p); }
+      paint();
+    });
+    const end = (e) => { if (!cur || e.pointerId !== cur.id) return; if (cur.length < 2) strokes.splice(strokes.indexOf(cur), 1); cur = null; paint(); sync(); };
+    board.addEventListener('pointerup', end);
+    board.addEventListener('pointercancel', end);
     const finish = async () => {
-      busy = true;
-      carveBtn.disabled = true; allBtn.disabled = true;
-      if (!reduceMotion()) { board.classList.add('jdone'); await sleep(1100); }
+      if (busy) return;
+      busy = true; sync();
+      const key = linesFrom(strokes);
+      root.dataset.settling = '1';
+      if (reduceMotion()) { put(left, jeomBoard(card, key)); await sleep(300); } else { await settleInk(board, strokes, key); if (!ctx.alive()) return; board.classList.add('jdone'); await sleep(800); }
+      delete root.dataset.settling;
       if (!ctx.alive()) return;
-      const rec = { at: Date.now(), day: t.key, q: { ...q }, key: lines, tone };
+      const rec = { at: Date.now(), day: t.key, q: { ...q }, key, tone, ink: thinStrokes(strokes) };
       putJeom(m.id, rec);
       drawRead(rec, false);
     };
-    const bindDrag = () => {
-      let from = null, min = 0, max = 0;
-      const pos = (e) => { const b = board.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * JB.w, (e.clientY - b.top) / b.height * JB.h]; };
-      board.addEventListener('pointerdown', (e) => { if (busy) return; from = pos(e); min = max = from[0]; try { board.setPointerCapture(e.pointerId); } catch { /* 무시 */ } });
-      board.addEventListener('pointermove', (e) => {
-        if (!from) return;
-        const [x] = pos(e); min = Math.min(min, x); max = Math.max(max, x);
-        const a = Math.max(JB.x0, min), b = Math.min(JB.x1, max);
-        if (b > a) trace.setAttribute('d', `M${a} ${JB.y(lines.length)}H${b}`);
-      });
-      const end = () => { if (!from) return; const moved = max - min; from = null; if (moved > 90 || moved < 6) add(); else trace.setAttribute('d', ''); };
-      board.addEventListener('pointerup', end);
-      board.addEventListener('pointercancel', () => { from = null; trace.setAttribute('d', ''); });
-    };
-    const carveBtn = btn('한 줄 새기기', add, 'btn-ink btn-go');
-    const allBtn = btn('여섯 줄 한 번에', async () => { if (busy) return; allBtn.disabled = true; carveBtn.disabled = true; while (lines.length < 5) { lines += String(drawLine()); mount(); await sleep(reduceMotion() ? 0 : 260); if (!ctx.alive() || root.dataset.stage !== 'carve') return; } add(); }, 'btn-text');
+    const doneBtn = btn('다 그렸어요', finish, 'btn-ink btn-go');
+    const againBtn = btn('지우고 다시', () => { strokes.length = 0; cur = null; paint(); sync(); }, 'btn-text');
+    // 그리기 어려운 분: 소용돌이 하나를 대신 그려 준다
+    const quickBtn = btn('그리지 않고 보기', () => {
+      const r0 = Math.random() * 6.3; const tw = 2.5 + Math.random() * 3; const k = [];
+      for (let i = 0; i <= 160; i++) { const u = i / 160; k.push([200 + Math.cos(r0 + u * tw * 6.3) * u * 135, 220 + Math.sin(r0 + u * tw * 6.3) * u * 150]); }
+      strokes.push(k); paint(); finish();
+    }, 'btn-text');
+    put(left, board);
     put(right, h('div', { class: 'jcarve' },
       h('p', { class: 'jq' }, h('strong', { text: qText(q) }), qSub(q) ? h('span', { text: qSub(q) }) : null),
-      say, count, h('div', { class: 'jgo' }, carveBtn, allBtn)));
-    mount();
+      h('p', { class: 'jcarve-say', text: '마음 가는 대로 그려 보세요' }),
+      h('p', { class: 'jcarve-sub', text: '동그라미도, 낙서도, 이름 한 글자도 좋아요.' }),
+      h('div', { class: 'jgo' }, doneBtn, againBtn, quickBtn)));
+    sync();
   }
 
   // ── 3. 읽기
@@ -620,7 +656,7 @@ async function viewJeom(ctx, sub) {
     const R = readJeom(rec.key, rec.q, { ...me, tone: rec.tone });
     if (!R) { drawAsk(); return; }
     stage('read');
-    put(left, jeomBoard(card, rec.key), h('div', { class: 'jname' }, h('strong', { text: R.hex.word }), h('span', { text: `${R.hex.name} ${R.hex.hanja}` })));
+    put(left, jeomBoard(card, rec.key, rec.ink), h('div', { class: 'jname' }, h('strong', { text: R.hex.word }), h('span', { text: `${R.hex.name} ${R.hex.hanja}` })));
     const up = (patch) => { Object.assign(rec, patch); putJeom(m.id, rec); };
     const feel = h('div', { class: 'jfeel' });
     const drawFeel = () => {
@@ -629,19 +665,20 @@ async function viewJeom(ctx, sub) {
       note.value = rec.note || '';
       note.addEventListener('change', () => up({ note: note.value.trim() }));
       const old = rec.day !== t.key;
+      // 묻는 것은 언제나 하나: 처음엔 마음, 다른 날 다시 열면 그 뒤 이야기
+      const chips = (list, on, pick) => h('div', { class: 'jchips jchips-3' }, list.map(([v, l]) => h('button', { type: 'button', class: 'fq-opt', 'aria-pressed': String(on === v), text: l, onclick: () => { up(pick(v)); drawFeel(); } })));
       put(feel,
-        h('h3', { class: 'jfeel-q', text: '이 답을 읽고 마음이 어땠어요?' }),
-        h('div', { class: 'jchips jchips-3' }, J_FEEL.map((f) => h('button', { type: 'button', class: 'fq-opt', 'aria-pressed': String(rec.feel === f.id), text: f.label, onclick: () => { up({ feel: f.id }); drawFeel(); } }))),
-        cur ? h('p', { class: 'jfeel-a', role: 'status', text: cur.text[rec.q.ask] }) : null,
-        old ? h('div', null, h('h3', { class: 'jfeel-q', text: '그 뒤로 어떻게 됐어요?' }),
-          h('div', { class: 'jchips jchips-3' }, J_AFTER.map(([v, l]) => h('button', { type: 'button', class: 'fq-opt', 'aria-pressed': String(rec.after === v), text: l, onclick: () => { up({ after: v }); drawFeel(); } })))) : null,
-        cur || rec.note ? note : null);
+        h('h3', { class: 'jfeel-q', text: old ? '그 뒤로 어떻게 됐어요?' : '이 답을 읽고 마음이 어땠어요?' }),
+        old && cur ? h('p', { class: 'jfeel-a', text: `그날은 “${cur.label}”라고 했어요.` }) : null,
+        old ? chips(J_AFTER, rec.after, (v) => ({ after: v })) : chips(J_FEEL.map((f) => [f.id, f.label]), rec.feel, (v) => ({ feel: v })),
+        !old && cur ? h('p', { class: 'jfeel-a', role: 'status', text: cur.text[rec.q.ask] }) : null,
+        cur || rec.note || rec.after ? note : null);
     };
     drawFeel();
     const item = (k, body, cls = '') => (body ? h('div', { class: `jrow ${cls}` }, h('h3', { class: 'jrow-k', text: k }), h('p', { class: 'jrow-v', text: body })) : null);
     put(right,
       h('p', { class: 'jq' }, h('strong', { text: qText(rec.q) }), qSub(rec.q) ? h('span', { text: qSub(rec.q) }) : null),
-      again && rec.day === t.key ? h('p', { class: 'jagain', text: '오늘 이 고민으로 새겨 둔 결이에요. 아까와 지금, 마음이 조금 달라졌나요?' }) : null,
+      again && rec.day === t.key ? h('p', { class: 'jagain', text: '오늘 이 고민으로 그려 둔 결이에요.' }) : null,
       h('p', { class: 'janswer', text: R.answer }),
       R.join ? h('p', { class: 'jjoin', text: R.join }) : null,
       h('div', { class: 'jrows' },
