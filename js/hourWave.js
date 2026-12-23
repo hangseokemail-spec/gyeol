@@ -65,7 +65,7 @@ export function drawWave(R, w, now) {
   };
   const hits = (mid, yy, str, size) => { const half = str.length * size * 0.46, cx = Math.max(half, Math.min(w - half, mid)); return boxes.some((b) => cx - half < b[2] + 6 && cx + half > b[0] - 6 && yy - size < b[3] + 2 && yy + 3 > b[1] - 2); };
   for (const q of zones) {
-    const mid = x((q.a + q.z) / 2);
+    const mid = x((Math.max(q.a, at) + q.z) / 2);
     const half = q.name.length * big * 0.46;
     // 글자 너비 안에서 선이 가장 높은 곳 바로 위에
     let line = Infinity;
@@ -89,7 +89,7 @@ export function drawWave(R, w, now) {
   });
   if (spot) text(spot[0] * w, y(0) + spot[1], '보통', fine - 1, 'fw-usual');
   o += `<path d="M0 ${bot}H${w}" class="fw-base"/>`;
-  const mark = new Set(zones.flatMap((q) => [q.a, q.z]));
+  const mark = new Set(zones.flatMap((q) => [q.a < at ? null : q.a, q.z]));
   for (const t of small ? [5.5, 11.5, 15.5, 19.5, 23.5] : [5.5, 7.5, 9.5, 11.5, 13.5, 15.5, 17.5, 19.5, 21.5, 23.5]) {
     const X = x(t), str = `${String(Math.floor(t)).padStart(2, '0')}:${t % 1 ? '30' : '00'}`;
     o += `<path d="M${X} ${bot}v6" class="fw-base"/><text x="${X}" y="${bot + 26}" text-anchor="${t === T0 ? 'start' : t === T1 ? 'end' : 'middle'}" font-size="${small ? 13 : 15}" class="fw-t${mark.has(t) ? ' on' : ''}">${str}</text>`;
