@@ -4,7 +4,7 @@
 결 = 사주·16유형 성향·심리검사를 묶어 나·관계·모임을 읽는 웹앱(아는 사람끼리 링크 공유). 모둠결 = 같은 저장소 `modum/`의 학교판(선생님 조 편성). 결 3.11(해석 먼저·근거는 접기, 리듬·가치관·강점 질문, 기타·직접 쓰기)·모둠결 2.4.3까지 배포됨.
 
 ## 지금 상태
-- 버전·주소: 결 3.12 https://hangseokemail-spec.github.io/gyeol/ (seoks.app/gyeol로도 씀) · 모둠결 2.4.5 https://hangseokemail-spec.github.io/gyeol/modum/
+- 버전·주소: 결 3.13 https://hangseokemail-spec.github.io/gyeol/ (seoks.app/gyeol로도 씀) · 모둠결 2.4.6 https://hangseokemail-spec.github.io/gyeol/modum/
 - 마지막으로 한 일: 맨 위 '미래 엿보기' 탭(오늘·이번 주·이번 달 달력·2027년 총평, 맞춤 질문 5문항 → `raw.future`에 저장). 첫 화면 오늘의 결도 같은 엔진. 그 앞(같은 날) 3.7 운영자 키 AI 중계 서버, 3.6.2 늘 밝은 화면, 3.7.1 스크립트 지문(import map).
 - 하다 만 일: 없음.
 - 알려진 문제·결정 대기: ⓪ (12/18) AI 전부 멈춤 → 석스님 지시로 전략실 공용 키(`/etc/seoks/secrets.env` A·B)로 바꾸는 코드 올림, 서버 반영은 전략실 편지(20261218-2150-gyeol-AI키-공용키로) 처리 대기. — Anthropic 콘솔 월 사용 한도 도달(1/1 09:00 KST 풀림, 콘솔 Limits에서 올리면 즉시 복구). 3.11.1에서 오류 문구만 고침. `server/ai-relay/server.mjs`의 한도 초과 `quota` 표시는 서버에 다시 올려야 반영(안 올려도 화면은 운영자 시험으로 까닭을 보여 줌) ① 토정비결은 144괘 한문 원문 + 결이 쓴 풀이까지 들어감. 월별 구절은 원문에 없어 없음 ② 조후 표(궁통보감) 단순화 ③ AI 중계 서버는 실제 키로 답 품질 확인이 남음.
@@ -16,7 +16,7 @@
 
 ## 꼭 지킬 규칙
 - 결 버전을 올리면 모둠결도: `python3 modum/tools/sync_from_gyeol.py` → 점검 → `modum/index.html` 버전 줄 → 커밋, 다음 커밋에 `modum/GYEOL_VERSION`. 파일 지문: `python3 tools/stamp.py`(sync가 같이 돌림).
-- 결에만 있는 것(sync SKIP): daily.js, fortune.js, futureDay.js, year2027.js, copy/dailyText.js·futureText.js·yearText.js, preview2027.js 등.
+- 결에만 있는 것(sync SKIP): jeom.js, jeomBoard.js, hourWave.js, copy/jeomText.js, daily.js, fortune.js, futureDay.js, year2027.js, copy/dailyText.js·futureText.js·yearText.js, preview2027.js 등.
 - 보안 규칙은 언제나 합친 `modum/firebase/firestore.rules`를 콘솔에 게시(결 규칙만 올리면 모둠결이 멈춤).
 - 로컬 시험은 복사본의 `js/config.js`에서 **줄 맨 앞** `const firebaseConfig = {…};`를 `{}`로 바꿔 로컬 미리보기 모드로(주석 줄에 걸리면 실제 DB에 씀 — 2026-12-05 실제로 겪음).
 - 풀이 원칙(선생님 2026-12-05): 화면에는 나에게 무슨 뜻인지·무엇을 할지를 쉬운 말로 먼저, 괘·간지·십성·근거는 맨 아래 접기(`fold`)로.
@@ -36,6 +36,7 @@
 - 이 앱용 스킬: 없음
 
 ## 지난 기록
+- 2026-12-23 결 3.13·모둠결 2.4.6 — 새 화면 '결 점'(`#/jeom`: 고민 여섯 가지, 나무판에 자유롭게 한 번 그리면 선이 여섯 줄 괘로 모임, 64괘 × 물음 6 = 답 384개). 글 `js/copy/jeomText.js`, 셈·기록 `js/jeom.js`(기록은 기기 localStorage `gyeol.jeom.<id>`), 나무판·움직임 `js/jeomBoard.js`. 괘는 그린 자리와 시각을 섞은 해시라 64괘가 고르게 나오고, 같은 날 같은 고민은 같은 괘. 나뭇결 횟수로 정하는 안은 한쪽으로 쏠려 쓰지 않음. 하루의 물결 `js/hourWave.js`(선 하나, 제목이 답), 쉬어 가는 날의 조언 충돌과 되풀이 문장 고침, 넓은 화면 두 단 배치. 나무 사진 `img/wood-olive.jpg`는 Poly Haven Olive Veneer(CC0). 모두 결에만(sync SKIP). 실제 아이패드 사파리는 확인 전
 - 2026-12-23 결 3.12·모둠결 2.4.5 — 넓은 가로 화면(1000px 이상)에서 첫 화면·불러오기·검사하기를 두 칸으로(왼쪽 결 무늬 `.side-art`, 오른쪽 단추·입력 칸). 왼쪽 글은 가판대 단추 위로 올림. 휴대폰·세로는 그대로. 규칙은 css/style.css 맨 끝 한 묶음, 모둠결에는 걸리지 않게 `.side-art`가 있는 화면에만
 - 2026-12-18 결 3.11.1·모둠결 2.4.4 — 질의응답 오류 까닭(월 사용 한도) 표시, 'null' 글자 제거
 - 2026-12-05 07:45 결 3.11 맞춤 질문 기타·직접 쓰기 → 저장할 때 한 번 AI 정리(etcAI)

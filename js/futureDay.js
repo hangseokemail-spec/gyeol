@@ -4,7 +4,10 @@ import { zhiLinks } from './sajuDeep.js';
 import { fill, josa, hashStr } from './util/text.js';
 import * as T from './copy/futureText.js';
 import { MONTH_PARA } from './copy/yearText.js';
+import { SAVE_DAY, OUT_AREA, OUT_EX, HOUR_FIT, SAVE_CARE, fitFilter } from './copy/futureFit.js';
 
+/** 쉬어 가는 날의 조심할 점에서 뺄 말 */
+const PUSH = /움직여 보|스스로 끝내|끝을 보고|목표 하나만|먼저 끝내|할 일 하나를|오래 앉아|시작을 못/;
 export const DOW = '일월화수목금토';
 
 /** 하루 리듬(아침형·저녁형) — 맞춤 질문 r1~r5 */
@@ -21,7 +24,31 @@ export function rhythmOf(ans) {
 const nameOfOpt = (list, id) => (list.find(([k]) => k === id) || [])[1] || id;
 const fmtD = (x) => `${x.m}월 ${x.d}일(${DOW[x.dow]})`;
 
+/** 만 나이(대략)와 요즘 생활 — 장면을 고를 때만 쓴다 */
+export function lifeOf(ctx) {
+  const y = Number(ctx.full && ctx.full.input && ctx.full.input.year);
+  const age = y ? Number(seoulYmd().y) - y : null;
+  const life = (ctx.ans && ctx.ans.life) || (age != null && age < 20 ? 'study' : null);
+  const out = life === 'work' || life === 'biz' ? null : life === 'study' ? 'study' : 'plain';
+  return { age, life, out };
+}
+/** 생활에 맞는 것만. 하나도 안 남으면 원래 목록 */
+function fitting(ctx, arr) {
+  const ok = fitFilter(lifeOf(ctx));
+  const left = (arr || []).filter(ok);
+  return left.length ? left : (arr || []);
+}
+const shortArea = (ctx, pos) => {
+  const { out, age } = lifeOf(ctx);
+  if (pos === 'month' && out) return OUT_AREA[out].short;
+  if (pos === 'time' && age != null && age < 30) return '앞으로의 계획';
+  return T.AREA_SHORT[pos];
+};
+
 function areaOf(ctx, pos) {
+  const { out, age } = lifeOf(ctx);
+  if (pos === 'month' && out) return OUT_AREA[out].long;
+  if (pos === 'time' && age != null && age < 30) return '앞으로의 계획';
   if (pos === 'day' && ctx.ans && T.DAY_AREA_BY_LOVE[ctx.ans.love]) return T.DAY_AREA_BY_LOVE[ctx.ans.love];
   return T.AREA[pos];
 }
@@ -31,9 +58,10 @@ export function linkStory(ctx, l, W, one) {
   const L = T.LINK[l.type];
   if (!L) return null;
   const AREA = areaOf(ctx, l.pos);
-  const ex = (L.ex && (L.ex[l.pos] || L.ex.self)) || [];
+  const { out } = lifeOf(ctx);
+  const ex = l.pos === 'month' && out && OUT_EX[l.type] ? OUT_EX[l.type][out] : fitting(ctx, (L.ex && (L.ex[l.pos] || L.ex.self)) || []);
   const base = fill(one(L.base, `lb${l.type}${l.pos}`), { W, AREA });
-  return { type: l.type, pos: l.pos, head: L.head, base, ex: one(ex, `le${l.type}${l.pos}`), how: one(L.how, `lh${l.type}`), area: T.AREA_SHORT[l.pos] };
+  return { type: l.type, pos: l.pos, head: L.head, base, ex: one(ex, `le${l.type}${l.pos}`), how: one(L.how, `lh${l.type}`), area: shortArea(ctx, l.pos) };
 }
 const GOOD_LINK = new Set(['육합', '반합', '천간합']);
 
@@ -64,27 +92,34 @@ export function readDay(ctx, ymd, opt = {}) {
   const W = '오늘은';
   const stories = r.links.slice(0, 3).map((l) => linkStory(ctx, l, W, one)).filter(Boolean);
 
-  // 총평
-  const p1 = `${fill(one(T.TONE[r.tone].day, 'tone'), { N })} ${one(G.sum, 'sum')}`;
-  const p2parts = [one(T.UNDER[r.zhiGroup], 'under')];
-  if (stories[0]) p2parts.push(`${stories[0].base} ${stories[0].ex}`);
-  const summary = [p1, p2parts.join(' ')];
+  // 오늘의 결론을 먼저 정한다: 쉬어 가는 날에는 쉬는 말만, 나머지 날에는 그날 기운의 말
+  const base = r.tone === 'save' ? { ...G, ...SAVE_DAY[r.god] } : G;
+  const p1 = `${fill(one(T.TONE[r.tone].day, 'tone'), { N })} ${one(fitting(ctx, base.sum), 'sum')}`;
+  const p2 = `${one(T.UNDER[r.zhiGroup], 'under')}${stories[0] ? ` ${stories[0].base}` : ''}`;
+  const summary = [p1, p2];
   const personas = personaFor(ctx, r, 'day', one);
 
-  // 좋은 점 · 조심할 점
-  const good = [one(G.good, 'g1'), one(G.good, 'g2')];
-  if (r.zhiGod !== r.god) good.push(one(Z.good, 'gz'));
-  for (const s of stories) if (GOOD_LINK.has(s.type)) { good.push(`${s.ex} ${s.how}`); break; }
-  const care = [one(G.care, 'c1'), one(G.care, 'c2')];
-  for (const s of stories) if (!GOOD_LINK.has(s.type) && s.type !== '같은') { care.push(`${s.area} 쪽: ${s.ex}`); break; }
-  if (personas[0]) care.push(personas[0]);
+  // 좋은 점 · 조심할 점 (관계 이야기는 한 곳에만: 어울림은 좋은 점, 당김은 생길 수 있는 일)
+  const goodPool = fitting(ctx, base.good);
+  const good = [one(goodPool, 'g1')];
+  if (goodPool.length > 1) good.push(one(goodPool, 'g2'));
+  if (r.tone !== 'save' && r.zhiGod !== r.god) good.push(one(fitting(ctx, Z.good), 'gz'));
+  const warm = stories.find((s) => GOOD_LINK.has(s.type));
+  if (warm) good.push(`${warm.ex} ${warm.how}`);
+  const careFit = fitting(ctx, G.care);
+  const careSave = r.tone === 'save' ? careFit.filter((t) => !PUSH.test(t)) : careFit; // 쉬어 가는 날에 '움직여 보세요'가 섞이지 않게
+  const carePool = careSave.length ? careSave : SAVE_CARE;
+  const care = [one(carePool, 'c1')];
+  if (carePool.length > 1) care.push(one(carePool, 'c2'));
+  if (personas[0] && hashStr(`${ctx.id}|${ymd.key}|pf`) % 3 === 0) care.push(personas[0]); // 성향 이야기는 사흘에 한 번쯤(날마다 같은 말이 되지 않게)
 
   // 생길 수 있는 일 → 그럴 땐
-  const events = [];
-  const ev = G.events.slice();
-  const evi = hashStr(`${ctx.id}|${ymd.key}|ev`) % ev.length; // 날마다 달라지게(옛 식은 글자 수라 늘 같은 둘만 나왔다)
-  events.push(ev[evi], ev[(evi + 1) % ev.length]);
-  for (const s of stories.slice(0, 2)) events.push({ what: `${s.ex}`, how: s.how, tag: s.head });
+  const ev = fitting(ctx, G.events);
+  const evi = hashStr(`${ctx.id}|${ymd.key}|ev`) % ev.length; // 날마다 달라지게
+  const events = [ev[evi]];
+  const bumps = stories.filter((s) => !GOOD_LINK.has(s.type) && s.type !== '같은').slice(0, 2);
+  for (const s of bumps) events.push({ what: s.ex, how: s.how, tag: s.head });
+  if (events.length < 3 && ev.length > 1) events.splice(1, 0, ev[(evi + 1) % ev.length]);
 
   // 내 생활·관심사 맞춤
   const a = ctx.ans || {};
@@ -97,21 +132,25 @@ export function readDay(ctx, ymd, opt = {}) {
   const yEl = ctx.yong.element;
   const slots = hourSlots(gz[0]); // 시진 천간은 그날 일진의 천간으로 잡는다
   const rh = rhythmOf(ctx.ans);
+  const { out } = lifeOf(ctx);
   const nowSlot = opt.isToday ? slotIndexNow(opt.nowMs) : -1;
   const hours = slots.map((s) => {
     const hr = rateGZ(ctx, s.gan + s.zhi);
     const clash = zhiLinks(s.zhi, ctx.natal.day.zhi).some((l) => l.type === '충') || zhiLinks(s.zhi, gz[1]).some((l) => l.type === '충');
     const mine = !!(rh && rh.peak.includes(s.i)), tired = !!(rh && rh.low.includes(s.i));
-    return { ...s, tone: hr.tone, score: hr.score - (clash ? 0.3 : 0) + (mine ? 0.35 : 0) - (tired ? 0.7 : 0), group: hr.group, label: T.HOUR[hr.group][hr.tone], clash, mine, tired, now: s.i === nowSlot };
+    return { ...s, tone: hr.tone, score: hr.score - (clash ? 0.3 : 0) + (mine ? 0.35 : 0) - (tired ? 0.7 : 0), group: hr.group, label: ((HOUR_FIT[out] || {})[hr.group] || T.HOUR[hr.group])[hr.tone], clash, mine, tired, now: s.i === nowSlot };
   });
   const ranked = hours.slice().sort((x, y) => y.score - x.score);
-  ranked.filter((x) => !x.tired).slice(0, 2).forEach((x) => { if (x.score > 0) x.best = true; });
+  const fit = ranked.filter((x) => !x.tired && !x.clash && x.tone !== 'save' && x.score > 0);
+  // 둘째와 점수가 같은 때도 좋은 때다. 빼 두면 똑같이 좋은 시간을 두고 '지났다'고 말하게 된다
+  const cut = fit.length ? fit[Math.min(1, fit.length - 1)].score - 0.05 : 0;
+  fit.forEach((x, i) => { if (i < 2 || x.score >= cut) x.best = true; });
   ranked.slice(-1).forEach((x) => { if (x.score < 0 || x.clash) x.worst = true; });
 
   const me = [];
   if (rh) {
-    const bestNames = hours.filter((x) => x.best).map((x) => `${x.from}~${x.to}`);
-    if (bestNames.length) me.push(`${rh.label}인 ${josa(N, '에게')} 오늘 가장 쓰기 좋은 시간은 ${bestNames.join(', ')}이에요. ${rh.type === 'evening' ? '이른 아침엔 몸이 덜 깨 있으니 손에 익은 일부터 하세요.' : rh.type === 'morning' ? '늦은 밤에 떠오른 결정은 내일 아침에 다시 보세요.' : '머리가 가장 잘 도는 때에 어려운 일 하나를 두세요.'}`);
+    // 좋은 시간은 하루의 물결이 말한다. 여기서는 잠 버릇에 맞춘 조언만
+    me.push(`${rh.label}인 ${N}, ${rh.type === 'evening' ? '이른 아침엔 몸이 덜 깨 있으니 손에 익은 일부터 하세요.' : rh.type === 'morning' ? '늦은 밤에 떠오른 결정은 내일 아침에 다시 보세요.' : '머리가 가장 잘 도는 때에 어려운 일 하나를 두세요.'}`);
   }
   const vFit = (a.values || []).find((v) => (T.VALUE_FIT[v] || []).includes(r.group));
   if (vFit) me.push(fill(T.VALUE_DAY[vFit], { N }));
@@ -121,7 +160,7 @@ export function readDay(ctx, ymd, opt = {}) {
   return {
     ...ymd, label: fmtD(ymd), gz, ko: `${r.ko}일`, god: r.god, zhiGod: r.zhiGod, group: r.group,
     tone: r.tone, toneLabel: T.TONE[r.tone].label, score: r.score,
-    theme: one(G.theme, 'theme'), summary, good, care, events: events.slice(0, 4), personas,
+    theme: one(base.theme, 'theme'), summary, good, care, events: events.slice(0, 4), personas,
     life, focus, stressTip, hours, me, rhythm: rh,
     act: one(T.ACT[yEl], 'act'), color: T.COLOR[yEl], number: T.NUMBER[yEl], direction: T.DIRECTION[yEl], yEl,
     links: stories, month: { gz: mo.gz },
@@ -134,7 +173,7 @@ export function peekDay(ctx, ymd) {
   const r = readGZ(ctx, gz);
   const { one } = seeder(ctx, `day|${ymd.key}`);
   const big = r.links.find((l) => l.pos === 'day' || l.pos === 'self' || l.pos === 'month');
-  return { ...ymd, gz, ko: r.ko, god: r.god, group: r.group, tone: r.tone, toneLabel: T.TONE[r.tone].label, score: r.score, theme: one(T.DAY[r.god].theme, 'theme'), link: big || null };
+  return { ...ymd, gz, ko: r.ko, god: r.god, group: r.group, tone: r.tone, toneLabel: T.TONE[r.tone].label, score: r.score, theme: one((r.tone === 'save' ? SAVE_DAY : T.DAY)[r.god].theme, 'theme'), link: big || null };
 }
 
 /** 이번 주(오늘부터 7일) */
