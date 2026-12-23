@@ -141,7 +141,10 @@ export function readDay(ctx, ymd, opt = {}) {
     return { ...s, tone: hr.tone, score: hr.score - (clash ? 0.3 : 0) + (mine ? 0.35 : 0) - (tired ? 0.7 : 0), group: hr.group, label: ((HOUR_FIT[out] || {})[hr.group] || T.HOUR[hr.group])[hr.tone], clash, mine, tired, now: s.i === nowSlot };
   });
   const ranked = hours.slice().sort((x, y) => y.score - x.score);
-  ranked.filter((x) => !x.tired && !x.clash && x.tone !== 'save').slice(0, 2).forEach((x) => { if (x.score > 0) x.best = true; });
+  const fit = ranked.filter((x) => !x.tired && !x.clash && x.tone !== 'save' && x.score > 0);
+  // 둘째와 점수가 같은 때도 좋은 때다. 빼 두면 똑같이 좋은 시간을 두고 '지났다'고 말하게 된다
+  const cut = fit.length ? fit[Math.min(1, fit.length - 1)].score - 0.05 : 0;
+  fit.forEach((x, i) => { if (i < 2 || x.score >= cut) x.best = true; });
   ranked.slice(-1).forEach((x) => { if (x.score < 0 || x.clash) x.worst = true; });
 
   const me = [];
