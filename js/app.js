@@ -553,6 +553,7 @@ async function viewJeom(ctx, sub) {
       const key = same ? same.key : linesFrom(strokes); // 같은 날 같은 고민은 같은 괘
       say.textContent = '내 그림이 여섯 줄로 모이고 있어요';
       say.setAttribute('role', 'status');
+      note.hidden = true;
       if (more) more.hidden = true;
       if (reduceMotion()) { put(left, jeomBoard(card, key).el); await sleep(300); } else await settle(board, strokes, key);
       if (!ctx.alive()) return;
@@ -568,11 +569,12 @@ async function viewJeom(ctx, sub) {
       pen.add(spiral()); quick = true; finish();
     }, 'btn-text');
     const say = h('p', { class: 'jcarve-say', 'aria-live': 'polite' }, h('span', { text: '한 줄도 좋아요.' }), ' ', h('span', { text: '마음 가는 대로 그려 보세요.' }));
+    const note = h('p', { class: 'jcarve-note', text: '그림은 괘를 뽑는 손짓이에요. 그림으로 성격을 읽지는 않아요.' });
     const more = morePicks(open);
     put(left, board.el);
     put(right, h('div', { class: 'jcarve' },
       h('p', { class: 'jq' }, h('strong', { text: qText(q) }), qSub(q) ? h('span', { text: qSub(q) }) : null),
-      say,
+      say, note,
       h('div', { class: 'jgo' }, doneBtn, againBtn, quickBtn),
       more));
     sync();

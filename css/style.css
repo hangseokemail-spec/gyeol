@@ -901,7 +901,7 @@ select.field {
 /* 휴대폰: 고를 때와 읽을 때는 나무판을 작게, 새길 때만 크게 */
 @media not all and (orientation: landscape) and (min-width: 1000px) and (min-height: 640px) {
   .page-jeom[data-stage='ask'] .jleft { display: none; }
-  .page-jeom[data-stage='carve'] .jboard { height: auto; width: min(100%, calc((100dvh - 330px) * 0.7314), 454px); margin: 0 auto; }
+  .page-jeom[data-stage='carve'] .jboard { height: auto; width: min(100%, calc((100dvh - 352px) * 0.7314), 454px); margin: 0 auto; }
   .page-jeom[data-stage='carve'] .jright { margin-top: 14px; }
   .page-jeom[data-stage='read'] .jleft { display: grid; grid-template-columns: 116px auto; justify-content: center; align-items: center; gap: 20px; margin-bottom: 18px; }
   .page-jeom[data-stage='read'] .jname { justify-items: start; }
@@ -984,3 +984,9 @@ select.field {
 .page-jeom .jnote { margin-top: 10px; padding: 12px 14px; line-height: 1.5; min-height: 64px; background: var(--paper); resize: none; }
 .jcarve-say { text-wrap: balance; }
 .jcarve-say span { display: inline-block; }
+.jcarve-note { margin: -4px 0 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-3); word-break: keep-all; }
+.jcarve .jgo { margin-top: 14px; }
+@media (orientation: landscape) and (min-width: 1000px) and (min-height: 640px) {
+  .jcarve-note { margin: -12px 0 0; font-size: 16px; }
+  .jcarve .jgo { margin-top: 30px; }
+}
