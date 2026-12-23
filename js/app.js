@@ -24,7 +24,7 @@ import { GAN as S_GAN, ZHI as S_ZHI } from './saju.js';
 import { askOf, linesFrom, thinStrokes, readJeom, loadJeom, putJeom, dropJeom, sameAsk } from './jeom.js';
 import { ASKS as J_ASKS, AFTER as J_AFTER, HEX as J_HEX } from './copy/jeomText.js';
 import { makeBoard, drawable, settle, spiral, thumbSvg } from './jeomBoard.js';
-import { hourWave } from './hourWave.js';
+import { hourWave, todayWave, hourList } from './hourWave.js';
 import { groupReport } from './reportGroup.js';
 import { h, rich, renderSections, renderBlock, renderCards, compactSection, autoSummary } from './render.js';
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
@@ -719,6 +719,80 @@ function dayDetail(D, isToday = false) {
     ] }));
 }
 
+// ── 「오늘」 화면(3.14, 디자인팀 시안): 왼쪽에 답, 오른쪽에 물결, 아래에 세 단. 나머지 글은 아래 단추로 연다
+function todayRows(D, cap) {
+  // 세 단은 줄 수가 늘 같다. 남는 줄은 '내 생활에서는'으로 간다
+  const ev = D.events[0];
+  const all = [D.good.slice(), D.care.slice(), [D.act, D.life, `도움 되는 색은 ${D.color}, 숫자는 ${D.number}, 방향은 ${D.direction}이에요.`].filter(Boolean)];
+  if (all[1].length < 3) all[1].push(D.stressTip || `${ev.what} ${ev.how}`);
+  const n = Math.min(cap, ...all.map((x) => x.length));
+  return { rows: all.map((x) => x.slice(0, n)), rest: all.flatMap((x) => x.slice(n)) };
+}
+
+function todayMore(D, rest) {
+  const ps = (list) => list.filter(Boolean).map((t) => h('p', null, rich(t)));
+  const mine = [...new Set([...D.summary.slice(1), D.life, ...D.focus, ...(D.me || []), ...rest])];
+  return [
+    { label: '모든 시간', body: () => hourList(D) },
+    { label: '생길 수 있는 일', body: () => [h('ol', { class: 'g-events' }, D.events.map((e) => h('li', null, h('h3', null, rich(e.what)), h('p', null, rich(e.how))))), ps([D.stressTip])] },
+    { label: '내 생활에서는', body: () => ps(mine) },
+    { label: '왜 이렇게 보나요', body: () => ps([
+      `이날 일진은 ${D.gz}(${D.ko})예요. 일진의 천간은 나에게 ${D.god}, 지지 속 본기는 ${D.zhiGod}이라 '${D.theme}'로 읽었어요.`,
+      `나를 살리는 기운은 ${D.yEl}(${EL_KO[D.yEl] || ''})이고, 이날 기운을 거기에 견주면 '${D.toneLabel}'이에요. 이번 달 월건은 ${D.month.gz}예요.`,
+      D.links.length ? `사주 기둥과의 관계: ${D.links.map((l) => `${({ day: '일지', month: '월지', year: '년지', time: '시지', self: '일간' })[l.pos] || ''} ${l.head}`).join(' · ')}` : '',
+      T_HOUR_NOTE,
+      `시간표의 시진 간지: ${D.hours.map((x) => `${x.ko} ${x.gan}${x.zhi}`).join(', ')}`,
+      '그날의 일진을 내 사주 네 기둥과 맞춰 본 재미로 읽는 풀이예요.',
+    ]) },
+  ];
+}
+
+function todayView(D) {
+  const cap = innerWidth < 1000 || innerHeight >= 860 ? 2 : 1;
+  const W = todayWave(D);
+  const { rows, rest } = todayRows(D, cap);
+  const more = todayMore(D, rest);
+  const full = `${D.m}월 ${D.d}일`;
+  const sheet = (label, body) => openSheet(label, h('div', { class: 'g-sheet' }, body));
+  const key = (label, cls, onclick) => h('button', { type: 'button', class: `g-btn ${cls}`, 'aria-haspopup': 'dialog', text: label, onclick });
+  const cols = h('div', { class: 'g-three', style: { '--n': rows[0].length } }, ['좋은 점', '조심할 점', '오늘 해 볼 것'].map((t, i) => h('section', { class: 'g-col' }, h('h2', { class: 'g-h', text: t }), rows[i].map((x) => h('p', null, rich(x))))));
+  // 글 폭이 바뀔 때마다 줄 끝을 다시 맞춘다
+  const tidy = () => cols.querySelectorAll('p').forEach(evenLines);
+  if (window.ResizeObserver) new ResizeObserver(tidy).observe(cols);
+  document.fonts?.ready.then(tidy);
+  return h('div', { class: 'g-day' },
+    h('section', { class: 'g-lead' },
+      h('p', { class: 'g-kick', text: D.label }), W.title, W.sub,
+      h('p', { class: 'g-body' }, h('strong', { text: `${D.theme}. ` }), rich(D.summary[0]))),
+    W.box, cols,
+    h('div', { class: 'g-dock' }, h('div', { class: 'g-dock-in' },
+      more.map((x) => key(x.label, 'g-wide', () => sheet(`${full} · ${x.label}`, x.body()))),
+      key('시간표와 풀이 더 보기', 'g-one', () => sheet(full, more.map((x) => [h('h2', { text: x.label }), x.body()]))))));
+}
+
+/** 가장 긴 줄에 폭을 맞추고 나서 양쪽을 맞춘다. 낱말 사이가 벌어지지 않는다 */
+function evenLines(el) {
+  if (!el.isConnected || !el.clientWidth) return;
+  el.style.paddingRight = '';
+  el.style.textAlign = 'left';
+  const r = document.createRange();
+  r.selectNodeContents(el);
+  const left = el.getBoundingClientRect().left, ends = new Map();
+  for (const q of r.getClientRects()) if (q.width) { const k = Math.round(q.bottom / 8); ends.set(k, Math.max(ends.get(k) || 0, q.right - left)); }
+  if (ends.size > 1) el.style.paddingRight = `${Math.max(0, Math.floor(el.clientWidth - Math.max(...ends.values()) - 1))}px`;
+  el.style.textAlign = '';
+}
+
+/** 아이패드 앱 맨 위 띠의 색을 이 화면의 종이색에 맞춘다(띠는 가판대 home.js가 그림) */
+function edgeColor(color) {
+  const s = document.querySelector('script[data-edge]');
+  if (!s) return;
+  s.dataset.edge0 ||= s.dataset.edge;
+  s.dataset.edge = color || s.dataset.edge0;
+  const bar = document.getElementById('seoks-edge');
+  if (bar) bar.style.background = s.dataset.edge;
+}
+
 async function viewFuture(ctx, tab) {
   document.title = '미래 엿보기 | 결';
   const m = store.me();
@@ -755,8 +829,14 @@ async function viewFuture(ctx, tab) {
   const ALL_Q = [...T_ASK, ...T_ASK_R, ...T_ASK_VS];
   const needOf = (ans) => ALL_Q.filter((q) => q.type !== 'text' && !(q.type === 'multi' ? (ans && ans[q.id] && ans[q.id].length) : (ans && ans[q.id])));
   const optName = (list, id) => (list.find(([k]) => k === id) || [])[1] || '';
+  let nowTab = cur;
   const drawAskEntry = () => {
     const need = needOf(fx.rawAns);
+    if (nowTab === 'today') {
+      const label = !need.length ? '내 답 보기' : fx.rawAns && need.length < ALL_Q.length - 1 ? `새 질문 ${need.length}개` : '맞춤 질문';
+      put(askBox, h('button', { type: 'button', class: 'g-link', 'aria-haspopup': 'dialog', text: label, onclick: openAsk }));
+      return;
+    }
     if (!need.length) {
       const rh = rhythmOf(fx.ans);
       const bits = [rh ? rh.label : null, (fx.ans.values || []).map((v) => optName(T_VALUES, v)).join('·') ? `중요한 것 ${(fx.ans.values || []).map((v) => optName(T_VALUES, v)).join('·')}` : null, (fx.ans.strengths || []).length ? `강점 ${(fx.ans.strengths || []).map((v) => optName(T_STRS, v)).join('·')}` : null].filter(Boolean);
@@ -845,8 +925,7 @@ async function viewFuture(ctx, tab) {
   // ── 오늘
   const drawToday = () => {
     const D = readDay(fx, today, { isToday: true });
-    put(content, dayDetail(D, true),
-      h('p', { class: 'fine', text: '오늘의 결은 그날의 일진을 내 사주 네 기둥과 맞춰 본 재미로 읽는 풀이예요.' }));
+    put(content, todayView(D));
   };
   // ── 이번 주
   const drawWeek = () => {
@@ -949,15 +1028,30 @@ async function viewFuture(ctx, tab) {
   };
 
   const draws = { today: drawToday, week: drawWeek, month: drawMonth, y2027: drawYear };
-  page('page-future',
-    h('div', { class: 'wrap' },
+  const wrap = h('div', { class: 'wrap' });
+  const root = page('page-future', wrap);
+  onLeave(() => edgeColor());
+  // 「오늘」만 새 틀이고 나머지 탭은 예전 틀이라, 둘 사이를 오갈 때 머리를 갈아 끼운다
+  const frame = () => {
+    const isToday = nowTab === 'today';
+    root.classList.toggle('is-today', isToday);
+    edgeColor(isToday ? '#FAF7F0' : '');
+    const bar = tabs(F_TABS, nowTab, pick, isToday ? 'g-tablist' : 'tabs');
+    put(wrap, isToday ? h('div', { class: 'g-tabs' }, bar, askBox) : [
       h('div', { class: 'fhead' },
         h('h1', { class: 'page-title', text: '미래 엿보기' }),
         h('p', { class: 'muted', text: `${josa(name, '의')} 오늘, 이번 주, 이번 달, 그리고 2027년. 나만 볼 수 있어요.` })),
-      askBox,
-      tabs(F_TABS, cur, (v) => { history.replaceState(null, '', `#/future/${v}`); draws[v](); }),
-      content));
-  drawAskEntry();
+      askBox, bar], content);
+    drawAskEntry();
+  };
+  function pick(v) {
+    const swap = (v === 'today') !== (nowTab === 'today');
+    nowTab = v;
+    history.replaceState(null, '', `#/future/${v}`);
+    if (swap) { frame(); window.scrollTo({ top: 0 }); }
+    draws[v]();
+  }
+  frame();
   draws[cur]();
 }
 
