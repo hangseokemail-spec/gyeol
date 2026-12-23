@@ -827,16 +827,19 @@ select.field {
 
 /* ---------------------------------------------------------------- 결 점 (3.13) */
 .today-wait { color: var(--ink-3); min-height: 320px; display: grid; place-items: center; margin: 0; }
+.page-jeom button, .page-jeom summary { touch-action: manipulation; }
 .page-jeom { max-width: 660px; margin: 0 auto; padding: 8px 20px calc(48px + env(safe-area-inset-bottom)); }
 .jboard { position: relative; aspect-ratio: 1024 / 1400; border-radius: 5px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
   background: linear-gradient(126deg, rgba(255, 240, 214, 0.16), rgba(255, 240, 214, 0) 50%, rgba(40, 18, 0, 0.13)), url(../img/wood-olive.jpg) center / 100% 100%, #F2E2CC; background-blend-mode: normal, multiply;
   box-shadow: 0 0 0 1px rgba(40, 24, 10, 0.35), 0 2px 3px rgba(60, 38, 14, 0.28), 0 22px 34px -18px rgba(60, 38, 14, 0.55); }
-.jboard.is-baked { background: none; }
+.jboard.is-baked { background: none; overflow: visible; }
+.jboard-base { border-radius: inherit; }
 .jboard > * { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .jboard > * > svg { width: 100%; height: 100%; display: block; }
 .jboard-art { opacity: 0.2; mix-blend-mode: multiply; pointer-events: none; }
 .jboard-art svg * { stroke: #703E18; }
 .jl, .jl-mine { pointer-events: none; transition: opacity 0.35s; will-change: transform; }
+.page-jeom[data-stage='carve'] .jl { display: none; }
 .page-jeom[data-stage='read'] .jl-mine { opacity: 0.14; }
 .page-jeom .show-mine .jl-mine { opacity: 1; }
 .page-jeom .show-mine .jl { opacity: 0; }
