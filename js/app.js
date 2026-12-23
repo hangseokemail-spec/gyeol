@@ -542,25 +542,21 @@ async function viewJeom(ctx, sub) {
     // 첫 획의 감촉을 보여 주는 짧은 선. 손이 닿으면 사라진다
     const hint = h('div', { class: 'jhint', 'aria-hidden': 'true', svg: '<svg viewBox="0 0 1024 1400" fill="none" stroke-linecap="round"><path pathLength="1" d="M250 960C330 850 420 1020 520 900S690 830 760 900"/></svg>' });
     board.el.append(hint);
-    const pen = drawable(board, () => sync());
+    // 그리는 동안에는 화면의 다른 곳을 건드리지 않는다
+    const pen = drawable(board, (_, down) => { if (down) hint.hidden = true; else sync(); });
     const strokes = pen.strokes;
     const inkLen = () => strokes.reduce((a, k) => a + k.reduce((x, p, i) => (i ? x + Math.hypot(p[0] - k[i - 1][0], p[1] - k[i - 1][1]) : 0), 0), 0);
     const sync = () => { const ok = inkLen() > 150; doneBtn.hidden = !strokes.length || busy; doneBtn.disabled = !ok || busy; againBtn.hidden = !strokes.length || busy; quickBtn.hidden = !!strokes.length || busy; hint.hidden = !!strokes.length; };
-    const finish = async () => {
+    const finish = () => {
       if (busy) return;
       busy = true; pen.stop(); sync();
       const same = loadJeom(m.id).find((r) => sameAsk(r, q, t.key));
       const key = same ? same.key : linesFrom(strokes); // 같은 날 같은 고민은 같은 괘
-      say.textContent = '내 그림이 여섯 줄로 모이고 있어요';
-      say.setAttribute('role', 'status');
-      note.hidden = true;
-      if (more) more.hidden = true;
-      if (reduceMotion()) { put(left, jeomBoard(card, key).el); await sleep(300); } else await settle(board, strokes, key);
-      if (!ctx.alive()) return;
       const rec = { at: Date.now(), day: t.key, q: { ...q }, key, tone, ink: thinStrokes(strokes), quick: quick || undefined };
       if (same) dropJeom(m.id, same.at);
       putJeom(m.id, rec);
-      drawRead(rec, false);
+      hint.remove();
+      drawRead(rec, false, { board, strokes }); // 답을 먼저 띄우고, 그림은 그 곁에서 모인다
     };
     const doneBtn = btn('다 그렸어요', finish, 'btn-ink btn-go');
     const againBtn = btn('지우고 다시', () => pen.clear(), 'btn-text');
@@ -581,11 +577,13 @@ async function viewJeom(ctx, sub) {
   }
 
   // ── 3. 읽기
-  function drawRead(rec, again) {
+  function drawRead(rec, again, drawn = null) {
     const R = readJeom(rec.key, rec.q, { ...me, tone: rec.tone });
     if (!R) { drawAsk(); return; }
+    const moving = drawn && !reduceMotion();
+    const was = moving ? drawn.board.el.getBoundingClientRect() : null;
     stage('read');
-    const board = jeomBoard(card, rec.key, rec.ink).el;
+    const board = moving ? drawn.board.el : jeomBoard(card, rec.key, rec.ink).el;
     const mineBtn = rec.ink && rec.ink.length && !rec.quick ? h('button', { type: 'button', class: 'btn-text small', 'aria-pressed': 'false', text: '내 그림 보기', onclick: () => {
       const on = board.classList.toggle('show-mine');
       mineBtn.textContent = on ? '괘 보기' : '내 그림 보기';
@@ -625,6 +623,11 @@ async function viewJeom(ctx, sub) {
         btn('다른 고민으로', () => { for (const k of Object.keys(q)) delete q[k]; q.ask = null; drawAsk(); }, 'btn-line btn-sm'),
         h('button', { type: 'button', class: 'btn-text small', text: '이 기록 지우기', onclick: () => { dropJeom(m.id, rec.at); toast('지웠어요'); q.ask = null; drawAsk(); } })),
       h('p', { class: 'fine', text: '기록은 이 기기에만 남고 다른 사람에게 보이지 않아요.' }));
+    if (moving) {
+      const now = board.getBoundingClientRect();
+      if (board.animate && now.width) board.animate([{ transformOrigin: '0 0', transform: `translate(${was.left - now.left}px, ${was.top - now.top}px) scale(${was.width / now.width})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: 240, easing: 'ease-out' });
+      settle(drawn.board, drawn.strokes, rec.key);
+    }
   }
   if (sub && askOf(sub)) q.ask = sub;
   drawAsk();
@@ -2400,8 +2403,36 @@ function boot() {
   const boot = document.getElementById('boot');
   if (boot) boot.remove();
   window.__gyeolReady = true;
-  window.addEventListener('hashchange', route);
+  window.addEventListener('hashchange', () => { if (!freshen()) route(); });
   route();
+  watchVersion();
+}
+
+// 새 판이 올라왔는데 기기에 남은 예전 화면을 보고 있으면, 첫 화면이나 결 점으로 옮겨 갈 때 새 판으로 바꿔 연다
+let newVersion = '';
+async function watchVersion() {
+  const mine = (document.querySelector('.site-foot') || {}).dataset?.version;
+  let touched = false;
+  window.addEventListener('pointerdown', () => { touched = true; }, { once: true, capture: true });
+  const look = async () => {
+    try {
+      const r = await fetch(`index.html?t=${Date.now()}`, { cache: 'no-store' });
+      const v = r.ok ? (/data-version="([\d.]+)"/.exec(await r.text()) || [])[1] : '';
+      newVersion = v && mine && v !== mine ? v : '';
+    } catch { /* 인터넷이 끊겼으면 지금 화면 그대로 */ }
+  };
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); });
+  await look();
+  if (!touched) freshen();
+}
+function freshen() {
+  if (!newVersion || !['/', '/jeom'].includes(parseHash().path)) return false;
+  try {
+    if (sessionStorage.getItem('gyeol-fresh') === newVersion) return false; // 한 번 바꿔 열었는데도 예전 판이면 되풀이하지 않는다
+    sessionStorage.setItem('gyeol-fresh', newVersion);
+  } catch { return false; }
+  location.replace(`${location.pathname}?v=${newVersion}${location.hash}`);
+  return true;
 }
 
 boot();

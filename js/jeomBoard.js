@@ -1,5 +1,5 @@
 // 결 점의 나무판: 실제 나무 위에 손가락으로 파는 선, 그 선이 여섯 줄로 모이는 움직임 (결 3.13)
-// 손이 움직이는 동안에는 가벼운 선만 긋고, 손을 떼고 나서 파인 자국을 입힌다(그을 때마다 파면 아이패드에서 선이 늦게 따라온다).
+// 손이 닿는 순간부터 가벼운 선만 바로 긋는다. 무거운 파인 자국(carve)은 여섯 줄이 다 모인 뒤 한 번만 입힌다(석스님: "즉각 바로바로").
 // 디자인 기준: 디자인팀 시안(2026-12-23)
 import { h } from './render.js';
 
@@ -37,17 +37,6 @@ function layersFor(w, ht) {
 
 const wave = (x, s) => Math.sin(x * 0.021 + s * 1.7) * 0.55 + Math.sin(x * 0.057 + s * 3.1) * 0.3 + Math.sin(x * 0.13 + s * 5.3) * 0.15;
 
-function strokePath(c, s, from = 1) {
-  c.lineCap = c.lineJoin = 'round';
-  c.strokeStyle = '#000';
-  for (let i = Math.max(1, from); i < s.length; i++) {
-    c.lineWidth = ((s[i][2] || 24) + (s[i - 1][2] || 24)) / 2;
-    c.beginPath();
-    c.moveTo(s[i - 1][0], s[i - 1][1]);
-    c.lineTo(s[i][0], s[i][1]);
-    c.stroke();
-  }
-}
 /** 괘 한 줄의 홈: 양 끝이 둥글고 가장자리가 살짝 흔들린다 */
 function groove(c, x0, x1, row) {
   const up = [], dn = [], n = Math.round((x1 - x0) / 4);
@@ -101,6 +90,7 @@ function lightPath(c, pts, w, [color, ox, oy, thin]) {
   c.strokeStyle = color;
   c.lineWidth = Math.max(4, w - thin);
   c.beginPath();
+  c.moveTo(pts[0][0] + ox - 0.1, pts[0][1] + oy); // 점 하나만 있어도 둥근 자국이 남게
   for (const q of pts) c.lineTo(q[0] + ox, q[1] + oy);
   c.stroke();
 }
@@ -113,6 +103,12 @@ function lightPen(cv) {
 /** 방금 늘어난 토막만 긋는다. 속은 앞 토막을 조금 되짚어 이음매를 덮는다 */
 function lightTail(c, s, from) {
   LIGHT.forEach((look, n) => lightPath(c, s.slice(Math.max(0, from - 1 - n * 3)), s[s.length - 1][2], look));
+}
+/** 그림 한 장. 획마다 굵기가 바뀌므로 짧게 나눠 긋는다 */
+function lightInk(cv, strokes) {
+  const c = lightPen(cv);
+  c.clearRect(0, 0, JB.w, JB.h);
+  for (const look of LIGHT) for (const s of strokes) for (let i = 0; i === 0 || i < s.length - 1; i += 4) { const t = s.slice(i, i + 5); lightPath(c, t, t[t.length - 1][2] || 24, look); }
 }
 /** 조각 여럿을 한 번에. list = [점들, 굵기] */
 function lightAll(cv, list) {
@@ -165,11 +161,11 @@ export function makeBoard({ grain = '', key = '', strokes = null } = {}) {
   const base = face('jboard-base'), mine = face('jl-mine'), hex = face('jl');
   const art = h('div', { class: 'jboard-art', svg: grain });
   const el = h('div', { class: 'jboard' },
-    base, art, mine, key ? hex : null);
+    base, art, mine, hex);
   el.setAttribute('role', 'img');
   el.setAttribute('aria-label', key ? '여섯 줄 괘가 새겨진 나무판' : '그림을 그리는 나무판');
   const draw = () => {
-    if (strokes) engrave(mine, (m) => strokes.forEach((s) => strokePath(m, s)));
+    if (strokes) lightInk(mine, strokes);
     if (key) engrave(hex, (m) => drawHex(m, key));
   };
   draw();
@@ -185,53 +181,69 @@ export function makeBoard({ grain = '', key = '', strokes = null } = {}) {
 /** 손가락으로 판다. onChange(획 목록)는 획이 늘거나 끝날 때 불린다 */
 export function drawable(board, onChange) {
   const { el, mine } = board;
+  const tip = h('canvas', { class: 'jl-mine', width: mine.width / 2, height: mine.height / 2 }); // 손끝을 조금 앞서 긋는 자리(잠깐 보이니 작게)
+  el.append(tip);
   const strokes = [];
   let cur = null, off = false;
   const maxW = () => (el.clientWidth > 420 ? 27 : 36);
-  const all = () => engrave(mine, (m) => strokes.forEach((s) => strokePath(m, s)));
+  const all = () => lightInk(mine, strokes);
   const pos = (e, b) => [Math.max(6, Math.min(JB.w - 6, (e.clientX - b.left) / b.width * JB.w)), Math.max(6, Math.min(JB.h - 6, (e.clientY - b.top) / b.height * JB.h))];
-  // 파인 자국은 손을 떼고 잠깐 쉬면 입힌다. 이어서 그으면 다음 쉴 때로 미룬다
-  let rest = 0, pen = null;
+  const pen = lightPen(mine), ahead = lightPen(tip);
+  let box = null, still = 0;
+  const wipe = () => { clearTimeout(still); if (box) { ahead.clearRect(...box); box = null; } };
+  /** 화면은 늘 손보다 한 장면 늦게 나온다. 그만큼 앞을 미리 긋고, 다음 소식이 오면 지운다 */
+  const lead = (e, b) => {
+    wipe();
+    const last = cur[cur.length - 1];
+    let to = (e.getPredictedEvents ? e.getPredictedEvents() : []).filter((v) => v.timeStamp - e.timeStamp <= 20).map((v) => pos(v, b));
+    if (!to.length && cur.v) to = [[last[0] + cur.v[0] * 14, last[1] + cur.v[1] * 14]];
+    const far = to.length ? Math.hypot(to[to.length - 1][0] - last[0], to[to.length - 1][1] - last[1]) : 0;
+    if (far < 3 || far > 160) return;
+    const pts = [...cur.slice(-7), ...to.map(([x, y]) => [x, y])];
+    LIGHT.forEach((look, n) => lightPath(ahead, pts.slice(Math.max(0, pts.length - to.length - 1 - n * 3)), last[2], look));
+    const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]), x = Math.min(...xs) - 30, y = Math.min(...ys) - 30;
+    box = [x, y, Math.max(...xs) + 30 - x, Math.max(...ys) + 30 - y];
+    still = setTimeout(wipe, 45); // 손이 멈추면 앞선 끝을 거둔다
+  };
   const end = (e) => {
     if (!cur || e.pointerId !== cur.id) return;
-    if (cur.length < 2) strokes.splice(strokes.indexOf(cur), 1);
+    wipe();
+    if (cur.length < 2) cur.push([cur[0][0] + 1, cur[0][1], cur[0][2]]); // 콕 찍은 점도 그림이다
     cur = null;
-    clearTimeout(rest);
-    rest = setTimeout(() => { if (!cur && !off && el.isConnected) all(); }, 380);
     onChange(strokes, false);
   };
-  // 사파리가 누르고 있는 손가락을 글자 고르기나 화면 밀기로 여기지 않게
-  for (const t of ['touchstart', 'touchmove']) el.addEventListener(t, (e) => { if (!off && e.cancelable) e.preventDefault(); }, { passive: false });
+  // 사파리가 누르고 있는 손가락을 글자 고르기나 화면 밀기로 여겨 기다리지 않게
+  el.addEventListener('touchstart', (e) => { if (!off && e.cancelable) e.preventDefault(); }, { passive: false });
   el.addEventListener('pointerdown', (e) => {
     if (cur && e.isPrimary) end({ pointerId: cur.id }); // 끝났다는 소식을 놓친 획
     if (off || cur || strokes.length >= MAX) return;
     e.preventDefault();
-    clearTimeout(rest);
     const b = el.getBoundingClientRect(), W = maxW();
     cur = [[...pos(e, b), W * 0.8]];
     cur.id = e.pointerId; cur.t = e.timeStamp; cur.box = `${b.width}|${b.left}`; cur.max = W;
     strokes.push(cur);
+    lightTail(pen, cur, 1); // 닿는 순간 점부터
     try { el.setPointerCapture(e.pointerId); } catch { /* 무시 */ }
-    pen = lightPen(mine);
     onChange(strokes, true);
   });
   el.addEventListener('pointermove', (e) => {
     if (!cur || e.pointerId !== cur.id) return;
-    const b = el.getBoundingClientRect(); // 첫 획에 단추가 나타나며 판이 움직일 수 있어 매번 본다
+    const b = el.getBoundingClientRect();
     if (cur.box !== `${b.width}|${b.left}`) { end(e); return; } // 그리다 화면을 돌리면 거기서 획을 끝낸다
     const from = cur.length;
     const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const v of evs.length ? evs : [e]) {
       const [x, y] = pos(v, b), q = cur[cur.length - 1];
       const d = Math.hypot(x - q[0], y - q[1]);
-      if (d < 2) continue;
-      const speed = d / Math.max(4, v.timeStamp - cur.t);
+      if (d < 1) continue;
+      const dt = Math.max(4, v.timeStamp - cur.t), speed = d / dt;
       cur.t = v.timeStamp;
+      cur.v = [(x - q[0]) / dt, (y - q[1]) / dt];
       const w = q[2] + (cur.max * (1 - 0.42 * Math.min(1, speed / 3.2)) - q[2]) * 0.22; // 천천히 굵게, 빠르면 가늘게
       const n = Math.ceil(d / 9);
       for (let k = 1; k <= n; k++) cur.push([q[0] + (x - q[0]) * k / n, q[1] + (y - q[1]) * k / n, q[2] + (w - q[2]) * k / n]);
     }
-    if (cur.length > from) lightTail(pen, cur, from);
+    if (cur.length > from) { lightTail(pen, cur, from); lead(e, b); }
   });
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
@@ -239,9 +251,9 @@ export function drawable(board, onChange) {
   board.redraw = all;
   return {
     strokes,
-    clear() { clearTimeout(rest); strokes.length = 0; cur = null; all(); onChange(strokes, false); },
+    clear() { wipe(); strokes.length = 0; cur = null; all(); onChange(strokes, false); },
     add(s) { strokes.push(s); all(); },
-    stop() { clearTimeout(rest); off = true; cur = null; },
+    stop() { off = true; if (cur) end({ pointerId: cur.id }); wipe(); tip.remove(); },
   };
 }
 /** 그리기 어려운 분께 대신 그려 주는 소용돌이 */
@@ -276,9 +288,10 @@ export function piecesOf(strokes) {
   return out.sort((a, b) => b.y - a.y);
 }
 
-/** 조각이 굵기를 지킨 채 제 줄로 간다. 0.1초 머문 뒤 아래 줄부터, 모두 1.1초. 두드리면 바로 끝난다 */
+/** 조각이 굵기를 지킨 채 제 줄로 간다. 아래 줄부터, 모두 0.9초. 답은 이 움직임을 기다리지 않는다. 두드리면 바로 끝난다 */
 export function settle(board, strokes, key) {
-  const { el, mine } = board;
+  const { el, hex } = board;
+  el.setAttribute('aria-label', '여섯 줄 괘가 새겨진 나무판');
   const P = piecesOf(strokes);
   const row = P.length / 6, half = row / 2;
   board.redraw = () => {}; // 움직이는 동안에는 다음 장면이 그린다
@@ -300,18 +313,16 @@ export function settle(board, strokes, key) {
     const t0 = performance.now();
     const step = (now) => {
       const t = (now - t0) / 1000;
-      if (t >= 1.1 || skip || !el.isConnected) {
+      if (t >= 0.9 || skip || !el.isConnected) {
         el.removeEventListener('pointerdown', onTap);
-        engrave(mine, (m) => drawHex(m, key));
+        if (el.isConnected) engrave(hex, (m) => drawHex(m, key));
         done();
         return;
       }
-      if (t > 0.1) {
-        lightAll(mine, P.map((o) => {
-          const k = ease(Math.max(0, Math.min(1, (t - 0.1 - o.row * 0.07) / 0.6)));
-          return [o.p.map((p, j) => [p[0] + (o.to[j][0] - p[0]) * k, p[1] + (o.to[j][1] - p[1]) * k]), o.w + (HALF * 1.95 - o.w) * k];
-        }));
-      }
+      lightAll(hex, P.map((o) => {
+        const k = ease(Math.max(0, Math.min(1, (t - o.row * 0.05) / 0.6)));
+        return [o.p.map((p, j) => [p[0] + (o.to[j][0] - p[0]) * k, p[1] + (o.to[j][1] - p[1]) * k]), o.w + (HALF * 1.95 - o.w) * k];
+      }));
       requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
