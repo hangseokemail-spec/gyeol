@@ -3,6 +3,7 @@
 import { readGZ, monthGZ, seeder, tojeong, samjae, nameElements, JIEQI_KO, GAN, ZHI } from './fortune.js';
 import { zhiLinks, ganLinks } from './sajuDeep.js';
 import { linkStory, rhythmOf, lifeOf } from './futureDay.js';
+import { habitSection } from './habit2027.js';
 import { fill, josa } from './util/text.js';
 import * as T from './copy/futureText.js';
 import * as YT from './copy/yearText.js';
@@ -311,6 +312,10 @@ export function year2027(ctx) {
     ],
   });
 
+  // 올해 들일 습관 셋(결 3.16)
+  const habit = habitSection(ctx, { careM });
+  sections.push(habit.section);
+
   // 7) 결론 — 길게, 구체적으로
   const end = [];
   end.push(`${fill(one(YT.END.lead, 'end'), { N, TITLE: coreTitle })} ${fill(B.core[1], { N })}`);
@@ -361,6 +366,7 @@ export function year2027(ctx) {
   top.push({ k: '올해 한 줄', v: `${coreTitle}. ${{ rise: '바람이 등을 밀어 주는 해', build: '고르게 흘러가는 해', save: '힘을 아껴 쓸 해' }[Y.tone]}예요.` });
   if (best.length) top.push({ k: '힘이 붙는 달', v: `${joinM(best)} — 시작·제안·중요한 결정은 이때로` });
   if (careM.length) top.push({ k: '아껴 쓸 달', v: `${joinM(careM)} — 큰 지출·이동·관계의 결론은 피해서` });
+  top.push({ k: '들일 습관', v: `${habit.top}. 아래 '올해 들일 습관 셋'에 시작하기 좋은 날이 있어요` });
   const tx0 = tj && TJ144[tj.code];
   if (tx0) top.push({ k: '토정비결', v: tx0[2].split('. ')[0].replace(/\.$/, '') + '.' });
   if (a.goal) top.push({ k: '내 목표', v: `"${String(a.goal).trim().slice(0, 60)}" — 아래 결론에 시작·고비·거둘 달을 적어 두었어요` });

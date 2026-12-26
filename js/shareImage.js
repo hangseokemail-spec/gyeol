@@ -170,7 +170,7 @@ export function showImageOverlay(dataUrl, { title = '이미지를 길게 눌러 
   p.textContent = title;
   const img = document.createElement('img');
   img.src = dataUrl;
-  img.alt = '내 결 카드 이미지';
+  img.alt = '저장할 이미지';
   img.className = 'overlay-img';
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -189,7 +189,7 @@ export function showImageOverlay(dataUrl, { title = '이미지를 길게 눌러 
 }
 
 /** 캔버스를 파일로 저장(인앱 브라우저·아이폰은 화면에 띄워 길게 눌러 저장) */
-async function saveCanvas(cv, fileName) {
+export async function saveCanvas(cv, fileName) {
   const dataUrl = cv.toDataURL('image/png');
   if (isInApp()) {
     showImageOverlay(dataUrl);
@@ -216,7 +216,7 @@ async function saveCanvas(cv, fileName) {
     return 'overlay';
   }
 }
-const safeName = (s) => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 24) || '결';
+export const safeName = (s) => String(s || '').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 24) || '결';
 
 /**
  * 결 카드 이미지 저장

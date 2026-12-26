@@ -26,9 +26,11 @@ import { ASKS as J_ASKS, AFTER as J_AFTER, HEX as J_HEX } from './copy/jeomText.
 import { makeBoard, drawable, settle, spiral, thumbSvg } from './jeomBoard.js';
 import { hourWave, todayWave, hourList } from './hourWave.js';
 import { groupReport } from './reportGroup.js';
+import { groupFill, EL_WORD, EL_GIVES } from './reportFill.js';
+import { bujeokOf, bujeokCanvas, bujeokWallpaper } from './bujeok.js';
 import { h, rich, renderSections, renderBlock, renderCards, compactSection, autoSummary } from './render.js';
 import { drawGyeol, drawThumb, drawPair, paletteOf, mix } from './pattern.js';
-import { saveCardImage, savePairImage } from './shareImage.js';
+import { saveCardImage, savePairImage, saveCanvas, safeName } from './shareImage.js';
 import { josa, hashStr } from './util/text.js';
 import { createAI } from './ai.js';
 import { selfRequest, pairRequest, askRequest } from './aiPrompts.js';
@@ -748,7 +750,27 @@ function todayMore(D, rest) {
   ];
 }
 
-function todayView(D) {
+// ── 오늘의 부적(3.16): 그날 일진과 나를 살리는 기운으로 날마다 새로 그린다
+function bujeokBox(B, D, w = 300) {
+  const save = btn('이미지로 저장', async () => {
+    save.disabled = true;
+    try { if (await saveCanvas(await bujeokWallpaper(B), `부적-${safeName(B.seal || '결')}-${D.m}월${D.d}일.png`) === 'download') toast('휴대폰 배경 크기로 저장했어요'); } catch (e) { console.warn(e); toast('저장하지 못했어요. 화면을 찍어 간직해 주세요'); }
+    save.disabled = false;
+  }, 'btn-ink btn-sm');
+  return h('div', { class: 'bj' },
+    bujeokCanvas(B, w),
+    h('div', { class: 'bj-side' },
+      h('p', { class: 'bj-line', text: B.line }),
+      h('p', null, h('strong', { text: '꺼내 볼 때 ' }), B.when),
+      h('p', { class: 'bj-note', text: '내일은 다른 그림과 말로 바뀌어요. 마음에 들면 저장해서 휴대폰 배경으로 써 보세요.' }),
+      save,
+      renderBlock({ type: 'fold', title: '왜 이 부적인가요', blocks: [
+        { type: 'p', text: `가운데 꼬인 획은 오늘 일진 ${D.gz}(${D.ko})에 따라 모양과 수가 바뀌어요. 아래 큰 무늬는 나를 살리는 ${EL_WORD[B.el]} 기운이고, 새긴 말은 오늘 흐름인 '${D.toneLabel}'에 맞춰 골랐어요.` },
+        { type: 'p', text: '옛 부적의 글자를 옮긴 것이 아니라 결이 새로 그린 그림이에요. 운을 바꿔 준다기보다 오늘 마음먹은 것을 잊지 않게 해 주는 쪽지로 봐 주세요.' },
+      ] })));
+}
+
+function todayView(D, B) {
   const cap = innerWidth < 1000 || innerHeight >= 860 ? 2 : 1;
   const W = todayWave(D);
   const { rows, rest } = todayRows(D, cap);
@@ -764,9 +786,12 @@ function todayView(D) {
   return h('div', { class: 'g-day' },
     h('section', { class: 'g-lead' },
       h('p', { class: 'g-kick', text: D.label }), W.title, W.sub,
-      h('p', { class: 'g-body' }, h('strong', { text: `${D.theme}. ` }), rich(D.summary[0]))),
+      h('p', { class: 'g-body' }, h('strong', { text: `${D.theme}. ` }), rich(D.summary[0])),
+      B ? h('button', { type: 'button', class: 'g-link g-tobj', text: '오늘의 부적 보기', onclick: () => document.querySelector('.g-bj')?.scrollIntoView({ behavior: reduceMotion() ? 'auto' : 'smooth', block: 'start' }) }) : null),
     W.box, cols,
+    B ? h('section', { class: 'g-bj' }, h('h2', { class: 'g-h', text: '오늘의 부적' }), bujeokBox(B, D, 250)) : null,
     h('div', { class: 'g-dock' }, h('div', { class: 'g-dock-in' },
+      B ? key('오늘의 부적', 'g-wide', () => sheet(`${full} · 오늘의 부적`, bujeokBox(B, D, 270))) : null,
       more.map((x) => key(x.label, 'g-wide', () => sheet(`${full} · ${x.label}`, x.body()))),
       key('시간표와 풀이 더 보기', 'g-one', () => sheet(full, more.map((x) => [h('h2', { text: x.label }), x.body()]))))));
 }
@@ -926,7 +951,9 @@ async function viewFuture(ctx, tab) {
   // ── 오늘
   const drawToday = () => {
     const D = readDay(fx, today, { isToday: true });
-    put(content, todayView(D));
+    let B = null;
+    try { B = bujeokOf(fx, D); } catch (e) { console.warn('부적을 그리지 못했어요', e); }
+    put(content, todayView(D, B));
   };
   // ── 이번 주
   const drawWeek = () => {
@@ -1245,6 +1272,39 @@ async function viewRoom(ctx, roomId) {
       h('div', { class: 'hl-grid' }, hls.filter(Boolean)));
   }
 
+  // 서로 채워 주는 기운(3.16)
+  const nimT = (x) => nim(x).replace(' 님', '\u00a0님'); // 이름과 '님'이 줄에서 떨어지지 않게
+  let fillBox = null;
+  let F = null;
+  try { F = groupFill(cards, meIn ? m.id : null, nimT); } catch (e) { console.warn('서로 채워 주는 기운을 만들지 못했어요', e); }
+  if (F && (F.rows.length || F.none.length)) {
+    const chip = (el, text) => h('span', { class: `fl-el fl-${{ 목: 'wood', 화: 'fire', 토: 'earth', 금: 'metal', 수: 'water' }[el]}`, text });
+    const helps = m ? F.rows.filter((r) => r.b.id === m.id).map((r) => nimT(r.a.nick)) : [];
+    const row = (r) => h('li', null, h('button', { type: 'button', class: `fl-row${r.me ? ' is-me' : ''}`, onclick: () => openPairSheet(r.a, r.b) },
+      h('span', { class: 'fl-arts', 'aria-hidden': 'true' },
+        h('span', { class: 'fl-art', style: accentStyle(r.b.card), svg: thumbFor(r.b.card) }),
+        h('span', { class: 'fl-art', style: accentStyle(r.a.card), svg: thumbFor(r.a.card) })),
+      h('span', { class: 'fl-body' },
+        h('strong', { class: 'fl-names', text: r.me ? `나를 채워 주는 사람은 ${nimT(r.b.nick)}` : `${josa(nimT(r.b.nick), '이')} ${josa(nimT(r.a.nick), '을')} 채워 줘요` }),
+        h('span', { class: 'fl-need' }, chip(r.el, `${EL_WORD[r.el]} 기운`), h('span', { text: EL_GIVES[r.el] }))),
+      h('span', { class: 'fl-text' }, r.text, r.me && helps.length ? h('span', { class: 'fl-back', text: `나는 ${helps.join(', ')}에게 힘이 돼요.` }) : null)));
+    const cut = F.rows.length <= 5 ? 5 : 4;
+    const head = F.rows.slice(0, cut), tail = F.rows.slice(cut);
+    fillBox = h('section', { class: 'room-fill' },
+      h('h2', { class: 'sec-title', text: '서로 채워 주는 기운' }),
+      h('p', { class: 'muted small', text: '사주에서 모자란 기운을 이 모임의 누가 넉넉히 가졌는지 이어 봤어요. 누르면 둘의 관계를 볼 수 있어요.' }),
+      F.hub ? h('p', { class: 'fl-hub' }, `이 모임에서 가장 여럿을 채워 주는 사람은 `, h('strong', { text: nimT(F.hub.who.nick) }), `이에요. ${F.hub.n}명에게 힘이 돼요.`) : null,
+      head.length ? h('ul', { class: 'fl-list' }, head.map(row)) : null,
+      tail.length ? h('details', { class: 'b-fold' }, h('summary', { text: `나머지 ${tail.length}명도 보기` }), h('ul', { class: 'fl-list' }, tail.map(row))) : null,
+      F.none.map((x) => h('div', { class: 'fl-none' }, chip(x.el, `${EL_WORD[x.el]} 기운`),
+        h('p', null, h('strong', { text: `${josa(x.who.map((w) => nimT(w.nick)).join(', '), '을')} 채워 줄 사람은 아직 없어요. ` }), x.text))),
+      renderBlock({ type: 'fold', title: '왜 이렇게 보나요', blocks: [
+        { type: 'p', text: '사람마다 사주의 균형을 잡아 주는 기운(용신)이 하나씩 있어요. 그 기운을 일간으로 타고났거나 사주 안에 넉넉히 가진 사람을 짝으로 이었어요. 딱 맞는 사람이 없으면 그 기운을 키워 주는 기운(희신)을 가진 사람을 이었어요.' },
+        { type: 'p', text: '한 사람에게 몰리지 않게 나누었기 때문에, 여기 이름이 없어도 서로 힘이 되는 사이일 수 있어요. 둘 사이를 자세히 보려면 관계 유형 분석을 열어 보세요. 재미로 읽는 풀이예요.' },
+        ...(F.skipped ? [{ type: 'p', text: `${F.skipped}명은 예전에 만든 결이라 이 셈에서 빠졌어요. 그분이 결을 한 번 열면 다음부터 들어와요.` }] : []),
+      ] }));
+  }
+
   // 모임 총평
   let groupBox = null;
   if (cards.length >= 2) {
@@ -1304,6 +1364,7 @@ async function viewRoom(ctx, roomId) {
       cards.length === 1 ? h('p', { class: 'callout-lite', text: '아직 한 명뿐이에요. 링크를 보내 사람들이 모이면 모임 총평과 결 지도가 그려져요.' }) : null,
       groupBox,
       mapBox,
+      fillBox,
       cards.length ? h('section', { class: 'room-members' }, h('h2', { class: 'sec-title', text: '모인 결' }), grid) : null,
       spread,
       h('div', { class: 'room-foot' },
