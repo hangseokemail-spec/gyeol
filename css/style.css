@@ -1091,3 +1091,45 @@ body:has(.page-future.is-today) .site-foot { display: none; }
   .sheet:has(.g-sheet) { max-height: 88dvh; padding: 16px 20px calc(var(--dock) + 16px); }
   .g-hours li { grid-template-columns: 6.6em 1fr auto; gap: 8px; }
 }
+
+/* ── 결 3.16: 오늘의 부적 ── */
+.bj { display: grid; grid-template-columns: 1fr; gap: 20px; justify-items: center; }
+.bj-art { width: min(250px, 72vw); height: auto; border-radius: 3px; box-shadow: 0 10px 26px rgba(70, 45, 10, 0.26); }
+.bj-side { width: 100%; }
+.bj-side > p { margin: 0 0 12px; font-size: 17px; line-height: 1.65; text-align: left; word-break: keep-all; }
+.bj-side > .bj-line { display: none; font: 700 26px/1.45 var(--serif); }
+.bj-side > .bj-note { color: var(--ink-3); font-size: 15px; }
+.bj-side .b-fold { margin-top: 16px; }
+.g-tobj { order: 1; align-self: flex-start; margin-top: 4px; text-decoration: underline; text-underline-offset: 5px; color: var(--ink); font-weight: 600; }
+.g-bj { order: 3; scroll-margin-top: 64px; margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--line-strong); }
+.g-bj > .g-h { margin-bottom: 16px; }
+@media (min-width: 600px) {
+  .bj { grid-template-columns: auto 1fr; gap: 32px; align-items: center; }
+  .bj-side > .bj-line { display: block; }
+}
+@media (orientation: landscape) and (min-width: 1000px) and (min-height: 640px) {
+  .g-bj, .g-tobj { display: none; } /* 넓은 화면은 한 장에 담고, 부적은 아래 단추로 연다 */
+  .g-btn.g-wide:first-child { grid-column: 3 / span 2; }
+}
+
+/* ── 결 3.16: 모임, 서로 채워 주는 기운 ── */
+.room-fill { margin-top: 40px; }
+.fl-hub { margin: 12px 0 0; font-size: 17px; line-height: 1.6; }
+.fl-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; }
+.fl-row { width: 100%; display: grid; grid-template-columns: 76px 1fr; gap: 10px 14px; align-items: center; text-align: left; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card, #fff); color: var(--ink); font: inherit; }
+.fl-row.is-me { border: 2px solid var(--ink); }
+.fl-arts { position: relative; height: 66px; }
+.fl-art { position: absolute; width: 48px; height: 48px; border-radius: 50%; overflow: hidden; border: 2px solid var(--paper); }
+.fl-art svg { width: 100%; height: 100%; display: block; }
+.fl-art:first-child { left: 0; top: 0; z-index: 1; }
+.fl-art:last-child { right: 0; bottom: 0; }
+.fl-body { display: grid; gap: 6px; min-width: 0; }
+.fl-names { font-size: 17px; line-height: 1.45; word-break: keep-all; text-wrap: balance; }
+.fl-need { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 15px; color: var(--ink-3); }
+.fl-el { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; }
+.fl-wood { background: #2F7A4D; } .fl-fire { background: #B9402A; } .fl-earth { background: #8A6114; } .fl-metal { background: #5C6675; } .fl-water { background: #2E5A8C; }
+.fl-text { grid-column: 1 / -1; font-size: 16px; line-height: 1.65; word-break: keep-all; }
+.fl-back { display: block; margin-top: 6px; font-weight: 700; }
+.fl-none { margin-top: 12px; padding: 14px 16px; border: 1px dashed var(--line-strong); border-radius: 14px; }
+.fl-none p { margin: 6px 0 0; font-size: 16px; line-height: 1.65; word-break: keep-all; }
+@media (min-width: 900px) { .fl-list { grid-template-columns: 1fr 1fr; } }

@@ -1,11 +1,11 @@
-# 결·모둠결 인수 카드 — 마지막 갱신 2026-12-23 (계정 A)
+# 결·모둠결 인수 카드 — 마지막 갱신 2026-12-27 (계정 B)
 
 ## 한 줄
 결 = 사주·16유형 성향·심리검사를 묶어 나·관계·모임을 읽는 웹앱(아는 사람끼리 링크 공유). 모둠결 = 같은 저장소 `modum/`의 학교판(선생님 조 편성). 결 3.11(해석 먼저·근거는 접기, 리듬·가치관·강점 질문, 기타·직접 쓰기)·모둠결 2.4.3까지 배포됨.
 
 ## 지금 상태
-- 버전·주소: 결 3.15 https://hangseokemail-spec.github.io/gyeol/ (seoks.app/gyeol로도 씀) · 모둠결 2.4.6 https://hangseokemail-spec.github.io/gyeol/modum/
-- 마지막으로 한 일: 맨 위 '미래 엿보기' 탭(오늘·이번 주·이번 달 달력·2027년 총평, 맞춤 질문 5문항 → `raw.future`에 저장). 첫 화면 오늘의 결도 같은 엔진. 그 앞(같은 날) 3.7 운영자 키 AI 중계 서버, 3.6.2 늘 밝은 화면, 3.7.1 스크립트 지문(import map).
+- 버전·주소: 결 3.16 https://hangseokemail-spec.github.io/gyeol/ (seoks.app/gyeol로도 씀) · 모둠결 2.4.6 https://hangseokemail-spec.github.io/gyeol/modum/
+- 마지막으로 한 일(12/27, 3.16): 오늘의 부적, 모임의 서로 채워 주는 기운, 2027 습관 셋. README '3.16' 항목. 그 앞: 맨 위 '미래 엿보기' 탭(오늘·이번 주·이번 달 달력·2027년 총평, 맞춤 질문 5문항 → `raw.future`에 저장). 첫 화면 오늘의 결도 같은 엔진. 그 앞(같은 날) 3.7 운영자 키 AI 중계 서버, 3.6.2 늘 밝은 화면, 3.7.1 스크립트 지문(import map).
 - 하다 만 일: 없음.
 - 알려진 문제·결정 대기: ⓪ (12/18) AI 전부 멈춤 → 석스님 지시로 전략실 공용 키(`/etc/seoks/secrets.env` A·B)로 바꾸는 코드 올림, 서버 반영은 전략실 편지(20261218-2150-gyeol-AI키-공용키로) 처리 대기. — Anthropic 콘솔 월 사용 한도 도달(1/1 09:00 KST 풀림, 콘솔 Limits에서 올리면 즉시 복구). 3.11.1에서 오류 문구만 고침. `server/ai-relay/server.mjs`의 한도 초과 `quota` 표시는 서버에 다시 올려야 반영(안 올려도 화면은 운영자 시험으로 까닭을 보여 줌) ① 토정비결은 144괘 한문 원문 + 결이 쓴 풀이까지 들어감. 월별 구절은 원문에 없어 없음 ② 조후 표(궁통보감) 단순화 ③ AI 중계 서버는 실제 키로 답 품질 확인이 남음.
 
@@ -16,7 +16,7 @@
 
 ## 꼭 지킬 규칙
 - 결 버전을 올리면 모둠결도: `python3 modum/tools/sync_from_gyeol.py` → 점검 → `modum/index.html` 버전 줄 → 커밋, 다음 커밋에 `modum/GYEOL_VERSION`. 파일 지문: `python3 tools/stamp.py`(sync가 같이 돌림).
-- 결에만 있는 것(sync SKIP): jeom.js, jeomBoard.js, hourWave.js, copy/jeomText.js, daily.js, fortune.js, futureDay.js, year2027.js, copy/dailyText.js·futureText.js·yearText.js, preview2027.js 등.
+- 결에만 있는 것(sync SKIP): jeom.js, jeomBoard.js, hourWave.js, copy/jeomText.js, bujeok.js, habit2027.js, reportFill.js(+copy 셋), daily.js, fortune.js, futureDay.js, year2027.js, copy/dailyText.js·futureText.js·yearText.js, preview2027.js 등.
 - 보안 규칙은 언제나 합친 `modum/firebase/firestore.rules`를 콘솔에 게시(결 규칙만 올리면 모둠결이 멈춤).
 - 로컬 시험은 복사본의 `js/config.js`에서 **줄 맨 앞** `const firebaseConfig = {…};`를 `{}`로 바꿔 로컬 미리보기 모드로(주석 줄에 걸리면 실제 DB에 씀 — 2026-12-05 실제로 겪음).
 - 풀이 원칙(선생님 2026-12-05): 화면에는 나에게 무슨 뜻인지·무엇을 할지를 쉬운 말로 먼저, 괘·간지·십성·근거는 맨 아래 접기(`fold`)로.
@@ -36,6 +36,7 @@
 - 이 앱용 스킬: 없음
 
 ## 지난 기록
+- 2026-12-27 결 3.16 — 석스님이 피클 미니앱 「사주 명리관」을 보고 쓸 만한 것을 가져오라고 하심. 오늘의 부적(그날 일진과 용신으로 날마다 새로 그리는 캔버스 그림, 휴대폰 배경 저장), 모임 화면의 서로 채워 주는 기운(용신·희신), 2027 탭의 올해 들일 습관 셋. 새 글은 아스트라가 초안 260줄을 쓰고 계정 B가 고르고 다듬음. 사주 계산과 옛 문장은 손대지 않음(옛 판과 240명 대조, 새 단락 말고 달라진 것 0). 모둠결은 그대로 2.4.6(sync SKIP에 새 파일 여섯). 되돌릴 기준 `c761565`.
 - 2026-12-24 결 3.15 — 결 점 물음을 여섯에서 열둘로 늘림(석스님 12/24 06:24). 새 물음: 사람 사이(p)·마음(m)·부탁과 제안(d)·그만두기(k)·중요한 날(g)·물건(u). 답과 딸린 문구는 `js/copy/jeomMore.js`(괘마다 여섯 줄, 줄 앞 두 글자 = 물음+자세), 합치는 곳은 `js/copy/jeomText.js` 끝. d는 자세에 따라 할 말이 바뀐다(`SAY_TURN`, 모임·약속은 `d_meet`). 오늘의 결과 잇는 말은 `JOIN_ONLY`에 적은 자세에만. 화면 모양은 그대로. 아스트라 검사로 50줄 가운데 대부분을 고침. 되돌릴 기준 `bdf7523`.
 - 2026-12-24 결 3.14 — 미래 엿보기의 「오늘」만 디자인팀 새 틀로 바꿈(석스님 12/24 06:00 '「오늘」 화면만 바꾸기'). `todayView`(js/app.js)와 `todayWave`·`hourList`(js/hourWave.js), CSS는 맨 끝 「오늘」 묶음(`.is-today`, `.g-*`). 이번 주, 이번 달, 2027년은 예전 틀(`dayDetail`)이라 `viewFuture`의 `frame()`이 탭을 오갈 때 머리를 갈아 끼운다. 맨 위 띠 색(`data-edge`)도 이 화면에서만 종이색. 되돌릴 기준 `97efd9b`.
 - 2026-12-23 결 3.13.3 — 기능은 3.13.2와 같다. seoks.app은 배포가 퍼지는 1~2분 동안 새 주소(`?h=`)로 옛 파일을 내주고, 그 사이 연 기기는 옛 js를 4시간 봤다. 허브 `core/tools/deploy_cf.py`에서 결의 js·css를 `no-cache`로 바꾸고, 이미 옛 파일을 받은 기기를 위해 지문을 새로 냈다
