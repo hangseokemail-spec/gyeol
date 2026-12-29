@@ -37,7 +37,7 @@ import { selfRequest, pairRequest, askRequest } from './aiPrompts.js';
 
 const $app = document.getElementById('app');
 // AI 풀이: 결 3.7부터 운영자 키 하나로 모두에게(중계 서버). 설정은 운영자만 — 맨 위 '내 정보' 옆 ⚙️
-const AI = createAI({ prefix: 'gyeol', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-ink', toast: (t) => toast(t), server: CONFIG.aiServer ? { url: CONFIG.aiServer, token: () => store.aiToken() } : null });
+const AI = createAI({ prefix: 'gyeol', openSheet: (...a) => openSheet(...a), mainBtn: 'btn-ink', toast: (t) => toast(t), server: CONFIG.aiServer ? { app: 'gyeol', url: CONFIG.aiServer, token: () => store.aiToken() } : null });
 const $nav = document.getElementById('topnav');
 const PROG_KEY = 'gyeol.progress';
 const MODE_KEY = 'gyeol.pairMode';

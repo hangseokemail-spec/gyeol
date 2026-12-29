@@ -4,6 +4,8 @@
 // - 로그인한 결·모둠결 사용자만(파이어베이스 ID 토큰 서명을 구글 공개 인증서로 직접 검증).
 // - 한 사람당 하루 횟수·하루 전체 횟수 제한, 같은 풀이는 저장해 두고 다시 부르지 않는다.
 // - 운영자 설정(/api/admin)은 OWNER_UIDS에 적힌 계정만.
+// - 결(app:'gyeol')은 늘 오퍼스. 운영자 본인은 자기 컴퓨터의 구독으로, 가족과 지인은 서버 AI 통로(달마다 정한 몫)로 답한다(12/30 석스님).
+//   결의 풀이는 디스크에 남기지 않고 메모리에만 잠깐 둔다. 모둠결은 예전 그대로다.
 // 외부 패키지 없음. Node 18 이상.
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -17,6 +19,11 @@ const PROJECT = process.env.FIREBASE_PROJECT || 'gyeol-403a4';
 const OWNER_UIDS = new Set(String(process.env.OWNER_UIDS || '').split(',').map((s) => s.trim()).filter(Boolean));
 const ORIGINS = new Set(String(process.env.ALLOW_ORIGINS || 'https://hangseokemail-spec.github.io').split(',').map((s) => s.trim()).filter(Boolean));
 const API_URL = process.env.ANTHROPIC_URL || 'https://api.anthropic.com/v1/messages';
+/* 결 전용 길. 통로는 서버 안에서만 열리고 키가 필요 없다. 창구는 허브 core/desk(운영자 컴퓨터의 공식 CLI) */
+const GATE_URL = process.env.GYEOL_GATE_URL ?? 'http://127.0.0.1:8860/v1/messages';
+const DESK_URL = process.env.DESK_URL ?? 'http://127.0.0.1:8830/api/wealth/desk/ask';
+const ROLES = process.env.ROLES_JSON || '/srv/seoks/hub/core/models/roles.json';
+function gyeolModel() { try { return JSON.parse(fs.readFileSync(ROLES, 'utf8')).tiers.judge.model || 'claude-opus-5-6'; } catch { return 'claude-opus-5-6'; } }
 const MAX_BODY = 96 * 1024;
 const MAX_CONCURRENT = Number(process.env.MAX_CONCURRENT || 6);
 const CACHE_MAX_FILES = 4000;
@@ -100,7 +107,7 @@ function cors(req, res) {
   }
 }
 function sendJSON(res, status, obj) {
-  if (res.headersSent) { try { res.end(); } catch { /* 무시 */ } return; }
+  if (res.headersSent) { try { if (obj && obj.error && !res.writableEnded) res.write(`event: error\ndata: ${JSON.stringify({ type: 'error', error: obj.error })}\n\n`); res.end(); } catch { /* 무시 */ } return; }
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(obj));
 }
@@ -118,7 +125,7 @@ async function who(req, required) {
   if (!t) { if (required) throw httpErr(401, '로그인해야 AI 풀이를 쓸 수 있어요.', 'need_login'); return null; }
   return verifyIdToken(t);
 }
-const ready = () => !!(settings.on && allKeys().length);
+const ready = (gyeol) => !!(settings.on && (allKeys().length || (gyeol && GATE_URL)));
 const keyTail = () => allKeys().map(([n, k]) => `${n} …${String(k).slice(-4)}`).join(' · ');
 const MODEL_RE = /^claude-[a-z0-9][a-z0-9.-]{2,60}$/;
 
@@ -126,22 +133,40 @@ const GUARD = '\n\n[운영 규칙] 이 대화는 웹앱 "결"(자기 이해·관
 
 /* ───────── Claude 부르기(흘려 보내며 모으기) ───────── */
 let running = 0;
-async function relay(res, { system, prompt, maxTokens, model }, onDone) {
-  const keys = allKeys();
+const sseHead = (res) => { if (!res.headersSent) res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' }); };
+/* 운영자 컴퓨터의 구독으로. 컴퓨터가 꺼졌거나 막히면 null(부른 쪽이 통로로). 기다리는 동안 빈 줄을 흘려 이어 둔다 */
+async function viaDesk(res, { system, prompt, maxTokens }) {
+  let tok = ''; try { tok = fs.readFileSync(file('desk.token'), 'utf8').trim(); } catch { return null; }
+  if (!tok || !DESK_URL) return null;
+  let beat = null;
+  try {
+    beat = setInterval(() => { sseHead(res); res.write(': 쓰는 중\n\n'); }, 10000);
+    const r = await fetch(DESK_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+      body: JSON.stringify({ system: `${system}\n\n답은 한글 ${Math.round(maxTokens * 0.8)}자를 넘기지 않는다.`, prompt }) });
+    const j = await r.json();
+    return r.ok && j.ok && String(j.text || '').trim() ? j : null;
+  } catch { return null; } finally { clearInterval(beat); }
+}
+async function relay(res, { system, prompt, maxTokens, model, gyeol }, onDone) {
+  let keys = allKeys();
+  if (gyeol && GATE_URL) keys = [['통로', '', GATE_URL], ...keys];
   if (!keys.length) throw httpErr(503, '지금은 AI 풀이가 꺼져 있어요.', 'off');
   let up = null, body = null, msg = '', type = '';
   for (let i = 0; i < keys.length; i += 1) {
-    up = await fetch(API_URL, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': keys[i][1], 'anthropic-version': '2023-06-01' },
-      body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }], stream: true }),
-    });
+    const gate = keys[i][2];
+    try {
+      up = await fetch(gate || API_URL, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...(gate ? { 'x-seoks-app': 'gyeol' } : { 'x-api-key': keys[i][1] }) },
+        body: JSON.stringify({ model, max_tokens: maxTokens, system, messages: [{ role: 'user', content: prompt }], stream: true }),
+      });
+    } catch (e) { if (gate && keys.length > 1) continue; throw e; }   // 통로가 아직 없거나 꺼졌으면 예전 길로
     if (up.ok) break;
     body = null; try { body = await up.json(); } catch { body = null; }
     msg = (body && body.error && body.error.message) || '';
     type = (body && body.error && body.error.type) || '';
     console.error(new Date().toISOString(), `키 ${keys[i][0]} 실패 ${up.status} ${type} ${msg.slice(0, 160)}`);
-    if (!nextKeyWorth(up.status, msg)) break;
+    if (gate || !nextKeyWorth(up.status, msg)) break;   // 통로가 정한 몫을 다 썼으면 다른 키로 넘기지 않는다
   }
   if (!up.ok) {
     let m = 'Claude 쪽에서 문제가 났어요. 잠시 뒤 다시 해 주세요.';
@@ -153,7 +178,7 @@ async function relay(res, { system, prompt, maxTokens, model }, onDone) {
     if (/usage limit/i.test(msg)) { const e = httpErr(503, 'AI 풀이가 이번 달 사용 한도에 닿아 쉬고 있어요.', 'quota'); e.raw = msg; throw e; }
     throw httpErr(up.status === 401 || up.status === 404 ? 502 : (up.status >= 500 ? 502 : up.status), m, `up${up.status}`);
   }
-  res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' });
+  sseHead(res);
   let text = '', buf = '', usedModel = model, stop = '', bad = false;
   const dec = new TextDecoder();
   const reader = up.body.getReader();
@@ -180,7 +205,7 @@ async function relay(res, { system, prompt, maxTokens, model }, onDone) {
   onDone(text, usedModel, bad ? '' : stop); // stop이 비면 도중에 끊긴 답
 }
 function sseFromText(res, text, model, stop) {
-  res.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store' });
+  sseHead(res);
   const ev = (o) => res.write(`event: ${o.type}\ndata: ${JSON.stringify(o)}\n\n`);
   ev({ type: 'message_start', message: { model, cached: true } });
   ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
@@ -201,6 +226,11 @@ function cachePut(n, v) {
   } catch (e) { console.error('cache 저장 실패', e.message); }
 }
 
+/* 결의 풀이는 사람의 이야기라 파일로 남기지 않는다. 메모리에 하루, 200개까지 */
+const mem = new Map();
+function memGet(n) { const c = mem.get(n); return c && Date.now() - c.t < 864e5 ? c.v : null; }
+function memPut(n, v) { mem.delete(n); mem.set(n, { t: Date.now(), v }); while (mem.size > 200) mem.delete(mem.keys().next().value); }
+
 /* ───────── 경로 ───────── */
 async function route(req, res) {
   const url = new URL(req.url, 'http://x');
@@ -212,7 +242,7 @@ async function route(req, res) {
     let u = null; try { u = await who(req, false); } catch { u = null; }
     rollDay();
     sendJSON(res, 200, {
-      on: ready(), model: settings.model, length: settings.length,
+      on: ready(url.searchParams.get('app') === 'gyeol'), model: url.searchParams.get('app') === 'gyeol' ? gyeolModel() : settings.model, length: settings.length,
       owner: !!(u && OWNER_UIDS.has(u.uid)), signedIn: !!u,
       limit: settings.perUserDaily, used: u ? (usage.users[u.uid] || 0) : 0,
     });
@@ -221,16 +251,17 @@ async function route(req, res) {
 
   if (p === '/api/ask' && req.method === 'POST') {
     const u = await who(req, true);
-    if (!ready()) throw httpErr(503, '지금은 AI 풀이가 꺼져 있어요.', 'off');
     const b = await readBody(req);
+    const gyeol = b.app === 'gyeol';
+    if (!ready(gyeol)) throw httpErr(503, '지금은 AI 풀이가 꺼져 있어요.', 'off');
     const system = String(b.system || '').slice(0, 12000);
     const prompt = String(b.prompt || '').slice(0, 24000);
     if (!prompt.trim()) throw httpErr(400, '물을 내용이 비어 있어요.');
     const maxTokens = Math.max(16, Math.min(Number(b.maxTokens) || LENGTH_TOKENS[settings.length] || 2600, settings.maxTokensCap));
-    const job = { system: system + GUARD, prompt, maxTokens, model: settings.model };
+    const job = { system: system + GUARD, prompt, maxTokens, model: gyeol ? gyeolModel() : settings.model, gyeol };
     const useCache = b.cache !== false;
     const cn = useCache ? cacheName(job) : null;
-    if (cn) { const c = cacheGet(cn); if (c && c.text && c.stop) { // stop 없는 옛 저장분은 끊긴 글일 수 있어 다시 만든다
+    if (cn) { const c = (gyeol ? memGet : cacheGet)(cn); if (c && c.text && c.stop) { // stop 없는 옛 저장분은 끊긴 글일 수 있어 다시 만든다
       sseFromText(res, c.text, c.model, c.stop); return; } }
     rollDay();
     const isOwner = OWNER_UIDS.has(u.uid);
@@ -242,9 +273,13 @@ async function route(req, res) {
     const giveBack = () => { usage.users[u.uid] = Math.max(0, (usage.users[u.uid] || 1) - 1); usage.total = Math.max(0, usage.total - 1); usageDirty = true; };
     running += 1;
     try {
+      if (gyeol && isOwner) {
+        const d = await viaDesk(res, job);
+        if (d) { if (cn) memPut(cn, { text: d.text, model: d.model, stop: 'end_turn' }); sseFromText(res, d.text, d.model || job.model, 'end_turn'); return; }
+      }
       await relay(res, job, (text, model, stop) => {
         if (!stop) { giveBack(); return; } // 끊긴 답은 저장하지 않고 횟수도 돌려준다
-        if (cn && text.trim() && (stop === 'end_turn' || stop === 'max_tokens')) cachePut(cn, { text, model, stop, at: new Date().toISOString() });
+        if (cn && text.trim() && (stop === 'end_turn' || stop === 'max_tokens')) (gyeol ? memPut : cachePut)(cn, { text, model, stop, at: new Date().toISOString() });
       });
     } catch (e) {
       giveBack();

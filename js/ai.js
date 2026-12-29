@@ -167,6 +167,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
   // ── 운영자 키 중계 서버(결 3.7): 켜고 끄기·모델·분량은 운영자가 정하고, 모두 그 설정으로 받는다 ──
   const SRV = !!(server && server.url);
   const SURL = SRV ? String(server.url).replace(/\/+$/, '') : '';
+  const APP = (server && server.app) || ''; // 'gyeol'이면 서버가 늘 오퍼스로 답한다. 모둠결은 비워 둔다
   let srv = { on: false, model: DEFAULT_MODEL, length: 'normal', owner: false, limit: 0, used: 0, loaded: false };
   const tokenOr = async () => { try { return (server && server.token) ? await server.token() : null; } catch { return null; } };
   let refreshing = null;
@@ -176,7 +177,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     refreshing = (async () => {
       try {
         const t = await tokenOr();
-        const r = await fetch(`${SURL}/api/status`, { headers: t ? { authorization: `Bearer ${t}` } : {} });
+        const r = await fetch(`${SURL}/api/status${APP ? `?app=${APP}` : ''}`, { headers: t ? { authorization: `Bearer ${t}` } : {} });
         const j = r.ok ? await r.json() : null;
         srv = j ? { on: !!j.on, model: j.model || DEFAULT_MODEL, length: LENGTHS[j.length] ? j.length : 'normal', owner: !!j.owner, limit: j.limit || 0, used: j.used || 0, loaded: true } : { ...srv, on: false, loaded: true };
       } catch { srv = { ...srv, on: false, loaded: true }; }
@@ -291,7 +292,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
       res = await fetch(`${SURL}/api/ask`, {
         method: 'POST', signal,
         headers: { 'content-type': 'application/json', authorization: `Bearer ${t}` },
-        body: JSON.stringify({ system, prompt, maxTokens: maxTokens || LENGTHS[s.length].tokens, cache }),
+        body: JSON.stringify({ ...(APP ? { app: APP } : {}), system, prompt, maxTokens: maxTokens || LENGTHS[s.length].tokens, cache }),
       });
     } catch (e) {
       if (e && e.name === 'AbortError') throw e;
@@ -387,7 +388,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
     }, 'btn-text small');
     sheet = openSheet('AI 풀이 설정(운영자)',
       h('div', { class: 'ai-form' },
-        h('p', { class: 'small', text: '여기서 정한 대로 결·모둠결을 쓰는 모든 사람이 AI 풀이와 "내 상황 물어보기"를 써요. 요금은 이 키의 Anthropic 계정으로 나가요.' }),
+        h('p', { class: 'small', text: APP !== 'gyeol' ? '여기서 정한 대로 결·모둠결을 쓰는 모든 사람이 AI 풀이와 "내 상황 물어보기"를 써요. 요금은 이 키의 Anthropic 계정으로 나가요.' : '결은 늘 오퍼스가 답해요. 운영자는 집 컴퓨터의 구독으로, 다른 분은 서버의 AI 몫으로 써요. 아래에서 고르는 모델과 키는 모둠결에 쓰여요.' }),
         h('label', { class: 'ai-check' }, on, h('span', { text: '모두에게 AI 풀이 켜기' })),
         h('span', { class: 'label', text: 'Anthropic API 키' }),
         h('div', { class: 'ai-keyrow' }, key, eye),
@@ -400,7 +401,7 @@ export function createAI({ prefix, openSheet, mainBtn = 'btn-ink', toast = () =>
         h('div', { class: 'btn-row ai-row' }, saveBtn, testBtn, delBtn),
         h('ul', { class: 'fine' },
           h('li', { text: '로그인한 결·모둠결 사용자만 쓸 수 있어요. 운영자 계정은 횟수 제한을 받지 않아요.' }),
-          h('li', { text: '같은 풀이는 서버에 저장해 두고 다시 보여 줘서 요금이 또 들지 않아요. "내 상황 물어보기"는 저장하지 않아요.' }),
+          h('li', { text: APP !== 'gyeol' ? '같은 풀이는 서버에 저장해 두고 다시 보여 줘서 요금이 또 들지 않아요. "내 상황 물어보기"는 저장하지 않아요.' : '결의 풀이는 서버에 파일로 남기지 않아요. 같은 풀이를 다시 열 때를 위해 하루만 기억해요. "내 상황 물어보기"는 기억하지도 않아요.' }),
           h('li', { text: '보내는 것은 점수와 풀이 요약, 질문뿐이에요. 생년월일·문항 응답 원본은 보내지 않아요.' }))));
     return sheet;
   }
